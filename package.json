@@ -1,0 +1,22 @@
+{
+  "name": "twiggy-commerce-api",
+  "version": "1.0.0",
+  "description": "Twiggy commerce backend: REST API, Streamable HTTP MCP server, and Genie agent.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test tests/",
+    "eval": "node scripts/eval.mjs"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  }
+}

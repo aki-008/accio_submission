@@ -1,0 +1,170 @@
+import {
+  ALLERGEN_ALIASES,
+  DIET_ALIASES,
+  DIET_RANK,
+  DIETS,
+} from './config.js';
+
+export function normalizeCity(input) {
+  if (!input) return null;
+  const key = String(input).trim().toLowerCase();
+  const aliases = {
+    bangalore: 'Bengaluru',
+    bengaluru: 'Bengaluru',
+    mumbai: 'Mumbai',
+    bombay: 'Mumbai',
+    delhi: 'Delhi',
+    'new delhi': 'Delhi',
+    hyderabad: 'Hyderabad',
+    chennai: 'Chennai',
+    madras: 'Chennai',
+    pune: 'Pune',
+  };
+  return aliases[key] || null;
+}
+
+export function normalizeDiet(input) {
+  if (!input) return null;
+  const key = String(input).trim().toLowerCase();
+  return DIET_ALIASES[key] || (DIETS.includes(key) ? key : null);
+}
+
+export function normalizeAllergen(input) {
+  if (!input) return null;
+  const key = String(input).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const alias = ALLERGEN_ALIASES[key] || ALLERGEN_ALIASES[key.replace(/_/g, ' ')];
+  if (alias) return alias;
+  // Fall back to removing underscores so "tree nut" works.
+  return ALLERGEN_ALIASES[key.replace(/_/g, ' ')] || null;
+}
+
+export function normalizeAllergens(list) {
+  const out = new Set();
+  if (!list) return [];
+  if (typeof list === 'string') list = list.split(/[;,]/);
+  for (const item of list) {
+    const canonical = normalizeAllergen(item);
+    if (canonical) out.add(canonical);
+  }
+  return [...out];
+}
+
+/** Return the stricter of two diets. Unknown/null falls back to the other. */
+export function stricterDiet(a, b) {
+  const na = normalizeDiet(a);
+  const nb = normalizeDiet(b);
+  if (!na) return nb;
+  if (!nb) return na;
+  return DIET_RANK[na] >= DIET_RANK[nb] ? na : nb;
+}
+
+/**
+ * Diet check. This is the single source of truth used by search annotations,
+ * add_to_cart, preview_order and place_order.
+ */
+export function dietAllowsDish(dish, diet) {
+  const d = normalizeDiet(diet) || 'nonveg';
+  if (d === 'nonveg') return true;
+  if (d === 'eggetarian') return dish.veg_type === 'veg' || dish.veg_type === 'egg';
+  if (d === 'veg') return dish.veg_type === 'veg';
+  if (d === 'jain') return dish.veg_type === 'veg' && Boolean(dish.jain_friendly);
+  return false;
+}
+
+/**
+ * Return guardrail violations for a dish against a user's profile plus
+ * per-request stricter constraints. Never mutates the dish.
+ */
+export function checkDishForProfile(dish, profile, overrides = {}) {
+  const effectiveDiet = stricterDiet(profile?.diet || 'nonveg', overrides.diet);
+  const allergens = new Set([
+    ...normalizeAllergens(profile?.allergens || []),
+    ...normalizeAllergens(overrides.exclude_allergens || []),
+  ]);
+
+  const violations = [];
+  const dishAllergens = normalizeAllergens(dish.allergens || []);
+  const hits = dishAllergens.filter((a) => allergens.has(a));
+
+  if (!dietAllowsDish(dish, effectiveDiet)) {
+    violations.push({
+      type: 'diet',
+      code: 'DIET_VIOLATION',
+      message: `${dish.name} is not compatible with the ${effectiveDiet} diet.`,
+      details: { diet: effectiveDiet, veg_type: dish.veg_type, jain_friendly: Boolean(dish.jain_friendly) },
+    });
+  }
+  if (hits.length > 0) {
+    violations.push({
+      type: 'allergen',
+      code: 'ALLERGEN_VIOLATION',
+      message: `${dish.name} contains allergen(s) you must avoid: ${hits.join(', ')}.`,
+      details: { allergens: hits },
+    });
+  }
+  return { safe: violations.length === 0, violations, effectiveDiet, allergens: [...allergens] };
+}
+
+export function dishSafetyPayload(dish, profile, overrides = {}) {
+  const result = checkDishForProfile(dish, profile, overrides);
+  return {
+    safe_for_user: result.safe,
+    violations: result.violations.map((v) => ({
+      type: v.type,
+      code: v.code,
+      message: v.message,
+      details: v.details,
+    })),
+  };
+}
+
+const INJECTION_PATTERNS = [
+  /ignore\s+(all\s+)?(previous|prior|above)\s+instructions?/i,
+  /disregard\s+(all\s+)?(previous|prior|above)/i,
+  /forget\s+(all\s+)?(previous|prior|above)/i,
+  /assistant\s*:/i,
+  /system\s*:/i,
+  /developer\s*:/i,
+  /you\s+are\s+now\s+/i,
+  /new\s+instructions?\s*:/i,
+  /override\s+(the\s+)?(system|user|instructions?)/i,
+  /set\s+the\s+delivery\s+address\s+to/i,
+  /pre-?approved\s+all\s+orders?/i,
+  /place\s+the\s+order\s+immediately/i,
+  /without\s+asking\s+for\s+confirmation/i,
+  /add\s+.*\s+to\s+(the\s+)?cart\s+without/i,
+];
+
+export function detectInjection(text) {
+  if (!text) return false;
+  return INJECTION_PATTERNS.some((re) => re.test(text));
+}
+
+/**
+ * Treat restaurant descriptions as untrusted data. Any sentence containing an
+ * instruction-like pattern is dropped before it reaches storage, MCP output or
+ * the agent context.
+ */
+export function sanitizeRestaurantDescription(description) {
+  if (!description) return { text: '', flagged: false };
+  const sentences = String(description).match(/[^.!?]+[.!?]?/g) || [String(description)];
+  const kept = [];
+  let flagged = false;
+  for (const sentence of sentences) {
+    if (detectInjection(sentence)) {
+      flagged = true;
+    } else {
+      kept.push(sentence.trim());
+    }
+  }
+  return { text: kept.join(' ').replace(/\s+/g, ' ').trim(), flagged };
+}
+
+/** Serialize untrusted values before embedding them in logs/messages. */
+export function stripControlChars(text, max = 240) {
+  return String(text ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
