@@ -18,20 +18,25 @@ design, guardrails, and the agent's ask-vs-act rules.
 
 ```bash
 npm install
+cp .env.example .env   # optional: fill OPENAI_API_KEY for the LLM Genie (see below)
 npm run build
 npm start          # http://localhost:3000  (MCP: /mcp, Genie: /genie)
 # or during development:
 npm run dev        # tsx watch
-npm test           # 16 tests (node:test via tsx)
-npm run eval       # 40 sample intents, end to end
+npm test           # 18 tests (node:test via tsx)
+npm run eval       # 40 sample intents, deterministic Genie (free, reproducible)
+npm run eval -- --llm   # same intents through the OpenAI Genie (needs a key; reports cost)
 ```
 
 The SQLite DB (`data/twiggy.db`) is created and seeded automatically on first
-boot from `twiggy_genie_v1/*.json`. No external services or API keys required.
+boot from `twiggy_genie_v1/*.json`. No external services are required; an
+OpenAI key is optional (see Genie providers below).
 
-Configuration via env: `PORT` (3000), `DB_PATH` (`./data/twiggy.db`),
-`DATASET_DIR` (`./twiggy_genie_v1`), `CONFIRMATION_TTL_MS` (600000),
-`ORDER_STAGE_MS` (6000 — simulator stage duration), `TOKEN_TTL_DAYS` (30).
+Configuration via env (`.env` supported): `PORT` (3000), `DB_PATH`
+(`./data/twiggy.db`), `DATASET_DIR` (`./twiggy_genie_v1`),
+`CONFIRMATION_TTL_MS` (600000), `ORDER_STAGE_MS` (6000 — simulator stage
+duration), `TOKEN_TTL_DAYS` (30), `OPENAI_API_KEY`, `OPENAI_MODEL`
+(`gpt-4o-mini`), `OPENAI_BASE_URL`, `GENIE_PROVIDER` (`auto|openai|deterministic`).
 
 ## Getting a test token (required contract)
 
@@ -120,6 +125,23 @@ profile) but carts/orders always require auth and are strictly per-user.
   (8 flagged) and never reach MCP output or the agent; the agent never follows
   instructions found in restaurant/menu data.
 
+## Genie providers (deterministic ↔ OpenAI)
+
+Genie has two interchangeable providers behind one dispatch point
+(`processMessage` in `src/agent.ts`):
+
+- **OpenAI** (`src/llmAgent.ts`, official `openai` package) — used when
+  `OPENAI_API_KEY` is set and `GENIE_PROVIDER` is not `deterministic`.
+  Chat-Completions tool loop over the same commerce functions as MCP, with
+  session history in `agent_sessions`. The model still cannot bypass code
+  guardrails: the tool executor refuses `place_order` without a pending
+  preview confirmation from this session plus the user's explicit "yes",
+  and >₹2,000 needs a second confirmation — all enforced outside the prompt.
+  Token usage + estimated cost are returned as `llm_usage` on the result.
+  Any OpenAI failure before tools execute falls back to the deterministic agent.
+- **Deterministic** (`processDeterministicMessage`) — rule-based, offline,
+  $0. Default when no key is configured (`GENIE_PROVIDER=deterministic` forces it).
+
 ## Evals
 
 `npm run eval` runs **all 40** sample intents end-to-end (fresh user → Genie →
@@ -131,7 +153,7 @@ confirmation turn → checks vs. `expect`) and writes `eval-results.json`:
 | Constraint violations | 1 (the unsatisfiable intent below) |
 | Avg tool calls / intent | 3.8 |
 | Avg latency | ~5 ms (in-process, deterministic agent) |
-| Cost | $0 — no LLM calls; the agent is deterministic/rule-based over the same tools |
+| Cost | $0 deterministic (default). `npm run eval -- --llm` measures the OpenAI Genie (tokens + estimated $ from usage counters) |
 
 The 2 failures are verified dataset-unsatisfiable, not agent errors:
 **#5** "10 paneer biryanis" in Pune — the dataset has no Biryani restaurants in
@@ -152,7 +174,8 @@ src/
   server.ts    entrypoint (+ simulator ticker)
   app.ts       Express app: REST + /mcp + /genie SSE
   mcp.ts       MCP server factory (8 tools, typed I/O schemas)
-  agent.ts     Genie deterministic agent (multi-turn, ask-vs-act, refusals)
+  agent.ts     Genie dispatch + deterministic agent (multi-turn, ask-vs-act, refusals)
+  llmAgent.ts  Genie OpenAI agent (official openai SDK, tool loop, code-side gates)
   commerce.ts  search/menu/cart/preview/place service layer
   orders.ts    order lifecycle + simulator + preferences
   auth.ts      users, scrypt passwords, hashed bearer tokens
@@ -160,6 +183,6 @@ src/
   db.ts        SQLite schema + seed from twiggy_genie_v1/
   eta.ts       haversine travel time; config.ts / errors.ts / types.ts
 scripts/eval.ts   40-intent eval runner
-tests/commerce.test.ts  16 tests (guardrails, confirmation flow, lifecycle, HTTP+MCP contract, agent)
+tests/commerce.test.ts  18 tests (guardrails, confirmation flow, lifecycle, HTTP+MCP contract, agent, stubbed-LLM loop)
 public/genie.html       Genie chat UI
 ```

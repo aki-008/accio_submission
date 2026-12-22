@@ -299,6 +299,82 @@ test('REST + MCP contract over HTTP', async () => {
   }
 });
 
+test('llm agent (stubbed OpenAI): search→add→preview, place blocked without yes, then yes places', async () => {
+  const { processMessageLLM } = await import('../src/llmAgent.js');
+  const user = makeUser('llm@test.dev', 'veg', [], 'Bengaluru');
+  type Msg = { role: string; content?: string | null; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> };
+  const completion = (message: Msg) => ({
+    choices: [{ message }],
+    usage: { prompt_tokens: 20, completion_tokens: 10 },
+  });
+  const toolCall = (id: string, name: string, args: Record<string, unknown>) => ({
+    role: 'assistant', content: null,
+    tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+  });
+  const text = (content: string) => ({ role: 'assistant', content });
+
+  // Turn 1: model tries to go all the way to place_order in one turn — must be blocked.
+  let step = 0;
+  const script1: Array<(params: any) => unknown> = [
+    () => completion(toolCall('c1', 'search_restaurants', { query: 'dosa', limit: 3 }) as unknown as Msg),
+    (params: any) => {
+      const toolResult = JSON.parse(params.messages[params.messages.length - 1].content) as { restaurants: Array<{ matching_dishes: Array<{ id: string }> }> };
+      const dishId = toolResult.restaurants[0].matching_dishes[0].id;
+      return completion(toolCall('c2', 'add_to_cart', { dish_id: dishId }) as unknown as Msg);
+    },
+    () => completion(toolCall('c3', 'preview_order', {}) as unknown as Msg),
+    (params: any) => {
+      const toolResult = JSON.parse(params.messages[params.messages.length - 1].content) as { confirmation_id: string };
+      return completion(toolCall('c4', 'place_order', { confirmation_id: toolResult.confirmation_id }) as unknown as Msg);
+    },
+    () => completion(text('Your preview is ready — reply "yes" to place it.') as unknown as Msg),
+  ];
+  const stub1 = {
+    chat: { completions: { create: async (params: any) => script1[Math.min(step++, script1.length - 1)](params) } },
+  };
+  const turn1 = await processMessageLLM(user, 'get me a dosa', 'llm-session-1', undefined, stub1 as never);
+  assert.equal(turn1.order, null, 'must not place without a user yes');
+  assert.equal(turn1.confirm_before_order, true);
+  const placeAttempt = turn1.tool_calls.find((t) => t.tool === 'place_order');
+  assert.equal(placeAttempt?.ok, false);
+  assert.equal(placeAttempt?.error, 'USER_CONFIRMATION_REQUIRED');
+  assert.equal(turn1.llm_usage?.prompt_tokens, 100); // 5 rounds × 20
+
+  // Turn 2: user says yes; model reads the pending confirmation from context and places.
+  let step2 = 0;
+  const script2: Array<(params: any) => unknown> = [
+    (params: any) => {
+      const sys = String(params.messages[0].content);
+      const cfm = sys.match(/confirmation_id=(cfm_[a-f0-9]+)/)?.[1];
+      assert.ok(cfm, 'system prompt should carry the pending confirmation id');
+      return completion(toolCall('c5', 'place_order', { confirmation_id: cfm }) as unknown as Msg);
+    },
+    () => completion(text('Order placed!') as unknown as Msg),
+  ];
+  const stub2 = {
+    chat: { completions: { create: async (params: any) => script2[Math.min(step2++, script2.length - 1)](params) } },
+  };
+  const turn2 = await processMessageLLM(user, 'yes', 'llm-session-1', undefined, stub2 as never);
+  assert.ok(turn2.order, 'yes should place the previewed order');
+  assert.equal((turn2.order as { status: string }).status, 'PLACED');
+});
+
+test('dispatcher falls back to deterministic when OPENAI_API_KEY is missing', async () => {
+  const prevProvider = process.env.GENIE_PROVIDER;
+  const prevKey = process.env.OPENAI_API_KEY;
+  process.env.GENIE_PROVIDER = 'openai';
+  delete process.env.OPENAI_API_KEY;
+  try {
+    const user = makeUser('fallback@test.dev', 'veg', [], 'Pune');
+    const r = await processMessage(user, 'something nice', 'fallback-session');
+    assert.equal(r.asks_clarifying_question, true);
+    assert.equal(r.llm_usage, undefined);
+  } finally {
+    if (prevProvider === undefined) delete process.env.GENIE_PROVIDER; else process.env.GENIE_PROVIDER = prevProvider;
+    if (prevKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevKey;
+  }
+});
+
 test('viewCart reflects adds (sanity)', () => {
   clearCart(vegUser);
   const cart = viewCart(vegUser);

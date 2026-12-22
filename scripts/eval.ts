@@ -4,8 +4,11 @@
  * create a fresh eval user -> send the request -> if the agent previews an
  * order, confirm with "yes" -> check every expectation in `expect`.
  *
- * Reports task success, constraint violations, avg tool calls, avg latency
- * and cost (this agent is deterministic/rule-based, so cost = $0; no LLM calls).
+ * Reports task success, constraint violations, avg tool calls, latency
+ * and cost. By default this runs the deterministic (rule-based) Genie agent:
+ * $0 and fully reproducible. Pass --llm to run the OpenAI-backed Genie
+ * instead (requires OPENAI_API_KEY in the environment/.env); token usage and
+ * estimated cost are then reported from the model's usage counters.
  * Writes eval-results.json.
  */
 import fs from 'node:fs';
@@ -93,6 +96,14 @@ function checkIntent(intent: Intent, first: AgentResult, final: AgentResult): { 
 }
 
 async function main(): Promise<void> {
+  const useLlm = process.argv.includes('--llm');
+  if (useLlm && !process.env.OPENAI_API_KEY?.trim()) {
+    console.error('ERROR: --llm needs OPENAI_API_KEY (set it in .env or the environment).');
+    process.exitCode = 2;
+    return;
+  }
+  // Pin the provider for this run (llmConfig reads process.env live per call).
+  process.env.GENIE_PROVIDER = useLlm ? 'openai' : 'deterministic';
   const startedAll = Date.now();
   initDb({ dbPath: ':memory:' });
   const intentsPath = path.resolve(process.cwd(), 'twiggy_genie_v1/intents.json');
@@ -103,6 +114,9 @@ async function main(): Promise<void> {
   let totalViolations = 0;
   let totalToolCalls = 0;
   let totalLatencyMs = 0;
+  let totalCostUsd = 0;
+  let totalPromptTokens = 0;
+  let totalCompletionTokens = 0;
 
   for (const intent of intents) {
     const started = Date.now();
@@ -132,6 +146,13 @@ async function main(): Promise<void> {
     }
     const latencyMs = Date.now() - started;
     const toolCalls = first.tool_calls.length + (confirmed ? final.tool_calls.length : 0);
+    for (const r of [first, final]) {
+      if (r.llm_usage) {
+        totalCostUsd += r.llm_usage.estimated_cost_usd;
+        totalPromptTokens += r.llm_usage.prompt_tokens;
+        totalCompletionTokens += r.llm_usage.completion_tokens;
+      }
+    }
     const check = checkIntent(intent, first, final);
     if (check.passed) passed += 1;
     totalViolations += check.violations;
@@ -147,6 +168,7 @@ async function main(): Promise<void> {
       latency_ms: latencyMs,
       cart_total: Number(final.order?.total ?? final.cart.total),
       ordered: final.order !== null,
+      ...(first.llm_usage ? { llm_usage: first.llm_usage } : {}),
     });
     console.log(`${check.passed ? 'PASS' : 'FAIL'}  intent ${String(intent.id).padStart(2, ' ')}  tools=${toolCalls}  ${latencyMs}ms  ${intent.text.slice(0, 60)}${check.passed ? '' : `  -> ${check.failures.join('; ')}`}`);
   }
@@ -160,8 +182,14 @@ async function main(): Promise<void> {
     avg_tool_calls: Math.round((totalToolCalls / intents.length) * 100) / 100,
     avg_latency_ms: Math.round((totalLatencyMs / intents.length) * 10) / 10,
     total_latency_ms: Date.now() - startedAll,
-    cost_usd: 0,
-    cost_note: 'Deterministic rule-based Genie agent: no LLM calls, $0 per intent.',
+    provider: useLlm ? 'openai' : 'deterministic',
+    model: useLlm ? (process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini') : null,
+    prompt_tokens: totalPromptTokens,
+    completion_tokens: totalCompletionTokens,
+    cost_usd: Math.round(totalCostUsd * 1e6) / 1e6,
+    cost_note: useLlm
+      ? 'Estimated from model usage counters at list-price rates (see PRICE_PER_1M in src/llmAgent.ts); actual billing may differ slightly.'
+      : 'Deterministic rule-based Genie agent: no LLM calls, $0 per intent. Run with --llm to measure the OpenAI agent.',
   };
   const report = { generated_at: new Date().toISOString(), summary, results: rows };
   fs.writeFileSync(path.resolve(process.cwd(), 'eval-results.json'), JSON.stringify(report, null, 2));

@@ -78,8 +78,19 @@ in `server.ts`. Cancelling is allowed only from PLACED/ACCEPTED/PREPARING.
 
 ## Genie agent: ask vs. act
 
-Deterministic tool-using agent (`src/agent.ts`, no LLM dependency — works
-offline, $0/intent; tool trace streamed over SSE):
+Two providers behind one dispatch (`processMessage` in `src/agent.ts`):
+the **OpenAI agent** (`src/llmAgent.ts`, official `openai` SDK) when
+`OPENAI_API_KEY` is set, else the **deterministic agent** below (offline,
+$0/intent; also what `npm run eval` measures by default). Both execute the
+same commerce functions and stream the same SSE tool trace. In the LLM
+path the confirmation/high-value gates live in the *tool executor*: a
+`place_order` call is refused unless the session holds a pending preview
+confirmation and the user's current message is an affirmative — the model
+cannot talk or prompt its way past them. Result flags are derived from the
+actual tool trace, not the model's claims. OpenAI failures before any tool
+executes fall back to the deterministic agent.
+
+Deterministic rules:
 
 - **Ask one clarifying question** when the request has no dish/cuisine/constraint
   signal ("something nice"), when a follow-up references an empty cart

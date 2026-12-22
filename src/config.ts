@@ -1,5 +1,12 @@
 import type { Diet } from './types.js';
 
+// Load .env (if present) before reading any env vars below. No-op when absent.
+try {
+  process.loadEnvFile();
+} catch {
+  /* .env is optional; real environment variables win */
+}
+
 export const CITY_CENTERS: Record<string, { lat: number; lng: number }> = {
   Bengaluru: { lat: 12.9716, lng: 77.5946 },
   Mumbai: { lat: 19.076, lng: 72.8777 },
@@ -58,3 +65,30 @@ export const CONFIG = {
   tokenTtlDays: envNumber('TOKEN_TTL_DAYS', 30),
   datasetDir: process.env.DATASET_DIR || './twiggy_genie_v1',
 };
+
+export type GenieProvider = 'openai' | 'deterministic';
+
+/**
+ * Live-read LLM configuration (not frozen at import time, so scripts/tests can
+ * toggle providers via process.env). Provider resolution:
+ * GENIE_PROVIDER=openai|deterministic forces a mode; anything else ("auto")
+ * uses OpenAI when OPENAI_API_KEY is set and falls back to deterministic.
+ */
+export function llmConfig(): {
+  apiKey: string | null;
+  model: string;
+  baseUrl: string | undefined;
+  provider: GenieProvider;
+  forced: boolean;
+} {
+  const apiKey = process.env.OPENAI_API_KEY?.trim() || null;
+  const forcedRaw = (process.env.GENIE_PROVIDER ?? 'auto').trim().toLowerCase();
+  const forced = forcedRaw === 'openai' || forcedRaw === 'deterministic';
+  return {
+    apiKey,
+    model: process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini',
+    baseUrl: process.env.OPENAI_BASE_URL?.trim() || undefined,
+    provider: forcedRaw === 'deterministic' ? 'deterministic' : apiKey ? 'openai' : 'deterministic',
+    forced,
+  };
+}

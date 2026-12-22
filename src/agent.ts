@@ -4,7 +4,7 @@ import {
   addToCart, buildCartView, getMenu, placeOrder, previewOrder, removeFromCart,
   searchRestaurants, tokenize, updateCartItem, viewCart,
 } from './commerce.js';
-import { HIGH_VALUE_THRESHOLD } from './config.js';
+import { HIGH_VALUE_THRESHOLD, llmConfig } from './config.js';
 import { getDb, nowIso, parseJson, type Row } from './db.js';
 import { AppError, errorBody } from './errors.js';
 import { normalizeAllergen, normalizeAllergens, stripControlChars } from './guardrails.js';
@@ -33,9 +33,11 @@ export interface AgentResult {
   preview: Record<string, unknown> | null;
   order: Record<string, unknown> | null;
   ignored_injection: boolean;
+  /** Set only on the OpenAI provider path. */
+  llm_usage?: { model: string; prompt_tokens: number; completion_tokens: number; estimated_cost_usd: number };
 }
 
-interface SessionState {
+export interface SessionState {
   confirmation_id: string | null;
   high_value_confirmed: boolean;
   last_dish_id: string | null;
@@ -53,13 +55,13 @@ const CONSTRAINT_WORDS = new Set([
   'spice', 'hot', 'light', 'no', 'without', 'free', 'allergic', 'allergy',
 ]);
 
-function loadSession(userId: number, sessionId: string): SessionState {
+export function loadSession(userId: number, sessionId: string): SessionState {
   const row = getDb().prepare('SELECT * FROM agent_sessions WHERE id = ?').get(sessionId) as Row | undefined;
   if (row && row.user_id === userId) return parseJson<SessionState>(row.state_json, { confirmation_id: null, high_value_confirmed: false, last_dish_id: null });
   return { confirmation_id: null, high_value_confirmed: false, last_dish_id: null };
 }
 
-function saveSession(userId: number, sessionId: string, state: SessionState): void {
+export function saveSession(userId: number, sessionId: string, state: SessionState): void {
   const now = nowIso();
   const existing = getDb().prepare('SELECT id FROM agent_sessions WHERE id = ?').get(sessionId) as Row | undefined;
   if (existing) {
@@ -130,7 +132,7 @@ export type AgentEvent =
  * profile. It always previews (confirmation_before_order) and asks again
  * above ₹2,000 before place_order.
  */
-export async function processMessage(
+export async function processDeterministicMessage(
   user: User,
   rawText: string,
   sessionIdInput?: string,
@@ -485,5 +487,32 @@ function summarize(tool: string, value: unknown): string {
     default: return 'done';
   }
 }
+
+/**
+ * Provider dispatch. Uses the OpenAI-backed agent when configured
+ * (OPENAI_API_KEY set and GENIE_PROVIDER != deterministic); the LLM module
+ * throws only before any tool has executed, so falling back here can never
+ * double-execute a cart mutation.
+ */
+export async function processMessage(
+  user: User,
+  rawText: string,
+  sessionIdInput?: string,
+  onEvent?: (event: AgentEvent) => void,
+): Promise<AgentResult> {
+  const { provider, apiKey } = llmConfig();
+  if (provider === 'openai' && apiKey) {
+    try {
+      const { processMessageLLM } = await import('./llmAgent.js');
+      return await processMessageLLM(user, rawText, sessionIdInput, onEvent);
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn('[genie] OpenAI provider failed before executing tools; falling back to deterministic agent:', err instanceof Error ? err.message : err);
+    }
+  }
+  return processDeterministicMessage(user, rawText, sessionIdInput, onEvent);
+}
+
+export { summarize as summarizeToolResult };
 
 
