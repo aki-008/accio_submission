@@ -139,6 +139,23 @@ Genie has two interchangeable providers behind one dispatch point
   and >₹2,000 needs a second confirmation — all enforced outside the prompt.
   Token usage + estimated cost are returned as `llm_usage` on the result.
   Any OpenAI failure before tools execute falls back to the deterministic agent.
+
+  **Custom provider (any OpenAI-compatible endpoint):** set `OPENAI_BASE_URL`
+  (and a provider-appropriate `OPENAI_MODEL` + key). The endpoint must support
+  Chat Completions with tool calling. `GET /health` shows the active
+  `genie_provider`, `llm_model` and `llm_base_url` (never the key).
+
+  | Provider | `OPENAI_BASE_URL` | `OPENAI_MODEL` example |
+  |---|---|---|
+  | OpenAI (default) | *(unset)* | `gpt-4o-mini` |
+  | OpenRouter | `https://openrouter.ai/api/v1` | `openai/gpt-4o-mini` (provider-prefixed ids) |
+  | Groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` |
+  | Ollama (local) | `http://localhost:11434/v1` | `llama3.1` (key: any non-empty string) |
+  | LM Studio (local) | `http://localhost:1234/v1` | your loaded model id |
+
+  Gateways needing extra headers: `OPENAI_DEFAULT_HEADERS={"X-Custom":"value"}`.
+  (Azure OpenAI is not wire-compatible out of the box — front it with a gateway
+  that exposes the standard Chat Completions path, and pass its headers above.)
 - **Deterministic** (`processDeterministicMessage`) — rule-based, offline,
   $0. Default when no key is configured (`GENIE_PROVIDER=deterministic` forces it).
 

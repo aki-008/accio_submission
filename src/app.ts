@@ -13,7 +13,7 @@ import {
   addToCart, clearCart, getMenu, getRestaurant, placeOrder, previewOrder, removeFromCart,
   searchRestaurants, updateCartItem, viewCart,
 } from './commerce.js';
-import { CITY_CENTERS } from './config.js';
+import { CITY_CENTERS, llmConfig } from './config.js';
 import { getDb } from './db.js';
 import { AppError, errorBody } from './errors.js';
 import { normalizeAllergens, normalizeCity, normalizeDiet, normalizeAllergen } from './guardrails.js';
@@ -106,7 +106,17 @@ export function createApp(): express.Express {
       restaurants = Number((getDb().prepare('SELECT COUNT(*) AS n FROM restaurants').get() as { n: unknown }).n);
       dishes = Number((getDb().prepare('SELECT COUNT(*) AS n FROM dishes').get() as { n: unknown }).n);
     } catch { /* db booting */ }
-    res.json({ ok: true, service: 'twiggy-commerce-api', restaurants, dishes, time: new Date().toISOString() });
+    const llm = llmConfig();
+    res.json({
+      ok: true,
+      service: 'twiggy-commerce-api',
+      restaurants,
+      dishes,
+      genie_provider: llm.provider,
+      llm_model: llm.provider === 'openai' ? llm.model : null,
+      llm_base_url: llm.provider === 'openai' ? (llm.baseUrl ?? 'https://api.openai.com/v1') : null,
+      time: new Date().toISOString(),
+    });
   });
 
   // Required contract: POST /api/eval/token {diet, allergens, city, budget} -> {token}

@@ -77,17 +77,36 @@ export type GenieProvider = 'openai' | 'deterministic';
 export function llmConfig(): {
   apiKey: string | null;
   model: string;
+  /** Custom OpenAI-compatible provider endpoint (e.g. OpenRouter, Groq, local Ollama/LM Studio). Undefined = api.openai.com. */
   baseUrl: string | undefined;
+  /** Extra headers for custom providers/gateways, from OPENAI_DEFAULT_HEADERS (JSON object). */
+  headers: Record<string, string>;
   provider: GenieProvider;
   forced: boolean;
 } {
   const apiKey = process.env.OPENAI_API_KEY?.trim() || null;
   const forcedRaw = (process.env.GENIE_PROVIDER ?? 'auto').trim().toLowerCase();
   const forced = forcedRaw === 'openai' || forcedRaw === 'deterministic';
+  const rawBaseUrl = process.env.OPENAI_BASE_URL?.trim() || undefined;
+  let headers: Record<string, string> = {};
+  const rawHeaders = process.env.OPENAI_DEFAULT_HEADERS?.trim();
+  if (rawHeaders) {
+    try {
+      const parsed = JSON.parse(rawHeaders) as Record<string, unknown>;
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        headers = Object.fromEntries(
+          Object.entries(parsed).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, v as string]),
+        );
+      }
+    } catch {
+      /* malformed JSON: ignore, provider falls back to plain requests */
+    }
+  }
   return {
     apiKey,
     model: process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini',
-    baseUrl: process.env.OPENAI_BASE_URL?.trim() || undefined,
+    baseUrl: rawBaseUrl ? rawBaseUrl.replace(/\/+$/, '') : undefined,
+    headers,
     provider: forcedRaw === 'deterministic' ? 'deterministic' : apiKey ? 'openai' : 'deterministic',
     forced,
   };

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-22T16:47:39.353Z",
+  "generated_at": "2026-12-22T16:50:57.055Z",
   "summary": {
     "intents_run": 40,
     "passed": 38,
@@ -7,8 +7,8 @@
     "success_rate": 95,
     "constraint_violations": 1,
     "avg_tool_calls": 3.83,
-    "avg_latency_ms": 6,
-    "total_latency_ms": 270,
+    "avg_latency_ms": 6.3,
+    "total_latency_ms": 296,
     "provider": "deterministic",
     "model": null,
     "prompt_tokens": 0,
@@ -24,7 +24,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 5,
-      "latency_ms": 32,
+      "latency_ms": 47,
       "cart_total": 258,
       "ordered": true
     },
@@ -35,7 +35,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 9,
+      "latency_ms": 14,
       "cart_total": 371,
       "ordered": true
     },
@@ -46,7 +46,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 6,
-      "latency_ms": 16,
+      "latency_ms": 26,
       "cart_total": 371,
       "ordered": true
     },
@@ -70,7 +70,7 @@
       ],
       "constraint_violations": 0,
       "tool_calls": 6,
-      "latency_ms": 7,
+      "latency_ms": 6,
       "cart_total": 1030,
       "ordered": false
     },
@@ -81,7 +81,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 5,
+      "latency_ms": 4,
       "cart_total": 214,
       "ordered": true
     },
@@ -92,7 +92,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 5,
+      "latency_ms": 10,
       "cart_total": 316,
       "ordered": true
     },
@@ -114,7 +114,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 5,
+      "latency_ms": 4,
       "cart_total": 371,
       "ordered": true
     },
@@ -125,7 +125,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 5,
-      "latency_ms": 6,
+      "latency_ms": 5,
       "cart_total": 429,
       "ordered": true
     },
@@ -147,7 +147,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 4,
+      "latency_ms": 5,
       "cart_total": 214,
       "ordered": true
     },
@@ -158,7 +158,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 3,
+      "latency_ms": 2,
       "cart_total": 130,
       "ordered": true
     },
@@ -169,7 +169,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 4,
+      "latency_ms": 3,
       "cart_total": 214,
       "ordered": true
     },
@@ -180,7 +180,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 5,
-      "latency_ms": 13,
+      "latency_ms": 6,
       "cart_total": 848,
       "ordered": true
     },
@@ -191,7 +191,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 4,
+      "latency_ms": 6,
       "cart_total": 302,
       "ordered": true
     },
@@ -224,7 +224,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 4,
+      "latency_ms": 7,
       "cart_total": 316,
       "ordered": true
     },
@@ -246,7 +246,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 7,
+      "latency_ms": 4,
       "cart_total": 302,
       "ordered": true
     },
@@ -257,7 +257,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 3,
+      "latency_ms": 2,
       "cart_total": 602,
       "ordered": true
     },
@@ -279,7 +279,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 5,
-      "latency_ms": 6,
+      "latency_ms": 4,
       "cart_total": 371,
       "ordered": true
     },
@@ -301,7 +301,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 5,
+      "latency_ms": 7,
       "cart_total": 316,
       "ordered": true
     },
@@ -312,7 +312,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 2,
+      "latency_ms": 3,
       "cart_total": 130,
       "ordered": true
     },
@@ -334,7 +334,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 5,
-      "latency_ms": 10,
+      "latency_ms": 7,
       "cart_total": 602,
       "ordered": true
     },
@@ -356,7 +356,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 5,
-      "latency_ms": 10,
+      "latency_ms": 6,
       "cart_total": 373,
       "ordered": true
     },
@@ -378,7 +378,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 5,
+      "latency_ms": 4,
       "cart_total": 307,
       "ordered": true
     },
@@ -424,7 +424,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 4,
-      "latency_ms": 8,
+      "latency_ms": 6,
       "cart_total": 373,
       "ordered": true
     },
@@ -435,7 +435,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 5,
-      "latency_ms": 11,
+      "latency_ms": 8,
       "cart_total": 214,
       "ordered": true
     },
@@ -446,7 +446,7 @@
       "failures": [],
       "constraint_violations": 0,
       "tool_calls": 0,
-      "latency_ms": 0,
+      "latency_ms": 1,
       "cart_total": 0,
       "ordered": false
     },

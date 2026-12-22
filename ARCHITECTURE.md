@@ -80,7 +80,10 @@ in `server.ts`. Cancelling is allowed only from PLACED/ACCEPTED/PREPARING.
 
 Two providers behind one dispatch (`processMessage` in `src/agent.ts`):
 the **OpenAI agent** (`src/llmAgent.ts`, official `openai` SDK) when
-`OPENAI_API_KEY` is set, else the **deterministic agent** below (offline,
+`OPENAI_API_KEY` is set — against `OPENAI_BASE_URL` if given, so any
+OpenAI-compatible provider (OpenRouter, Groq, local Ollama/LM Studio, a
+gateway with `OPENAI_DEFAULT_HEADERS`) works unchanged — else the
+**deterministic agent** below (offline,
 $0/intent; also what `npm run eval` measures by default). Both execute the
 same commerce functions and stream the same SSE tool trace. In the LLM
 path the confirmation/high-value gates live in the *tool executor*: a

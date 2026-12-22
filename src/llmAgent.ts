@@ -24,13 +24,23 @@ export type ChatClientLike = { chat: { completions: { create: (params: Record<st
 let cachedClient: { key: string; client: ChatClientLike } | null = null;
 
 function getClient(): ChatClientLike | null {
-  const { apiKey, baseUrl } = llmConfig();
+  const { apiKey, baseUrl, headers } = llmConfig();
   if (!apiKey) return null;
-  const cacheKey = `${apiKey}:${baseUrl ?? ''}`;
+  if (baseUrl) {
+    try {
+      new URL(baseUrl);
+    } catch {
+      // eslint-disable-next-line no-console
+      console.warn(`[genie] Ignoring invalid OPENAI_BASE_URL "${baseUrl}"; falling back to deterministic agent.`);
+      return null;
+    }
+  }
+  const cacheKey = `${apiKey}:${baseUrl ?? ''}:${JSON.stringify(headers)}`;
   if (cachedClient?.key === cacheKey) return cachedClient.client;
   const client = new OpenAI({
     apiKey,
     baseURL: baseUrl,
+    defaultHeaders: Object.keys(headers).length > 0 ? headers : undefined,
     timeout: 20_000,
     maxRetries: 1,
   }) as unknown as ChatClientLike;

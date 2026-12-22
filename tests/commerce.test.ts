@@ -238,8 +238,9 @@ test('REST + MCP contract over HTTP', async () => {
   const port = (server.address() as { port: number }).port;
   const base = `http://127.0.0.1:${port}`;
   try {
-    const health = await (await fetch(`${base}/health`)).json() as { restaurants: number };
+    const health = await (await fetch(`${base}/health`)).json() as { restaurants: number; genie_provider: string };
     assert.equal(health.restaurants, 120);
+    assert.equal(typeof health.genie_provider, 'string');
 
     const tokenRes = await fetch(`${base}/api/eval/token`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -372,6 +373,32 @@ test('dispatcher falls back to deterministic when OPENAI_API_KEY is missing', as
   } finally {
     if (prevProvider === undefined) delete process.env.GENIE_PROVIDER; else process.env.GENIE_PROVIDER = prevProvider;
     if (prevKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevKey;
+  }
+});
+
+test('llmConfig honours custom provider env (base URL, model, headers)', async () => {
+  const { llmConfig } = await import('../src/config.js');
+  const keys = ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL', 'OPENAI_DEFAULT_HEADERS', 'GENIE_PROVIDER'] as const;
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  try {
+    process.env.OPENAI_API_KEY = 'sk-custom-provider';
+    process.env.OPENAI_BASE_URL = 'https://openrouter.ai/api/v1///';
+    process.env.OPENAI_MODEL = 'openai/gpt-4o-mini';
+    process.env.OPENAI_DEFAULT_HEADERS = '{"X-Custom":"yes","X-Num":3}';
+    delete process.env.GENIE_PROVIDER;
+    const cfg = llmConfig();
+    assert.equal(cfg.provider, 'openai');
+    assert.equal(cfg.baseUrl, 'https://openrouter.ai/api/v1'); // trailing slashes normalized
+    assert.equal(cfg.model, 'openai/gpt-4o-mini');
+    assert.deepEqual(cfg.headers, { 'X-Custom': 'yes' }); // non-string values dropped
+
+    process.env.OPENAI_DEFAULT_HEADERS = 'not-json';
+    assert.deepEqual(llmConfig().headers, {});
+  } finally {
+    for (const k of keys) {
+      const v = saved[k];
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
   }
 });
 
