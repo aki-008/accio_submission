@@ -1,12 +1,11 @@
 import { AVG_SPEED_KMH, MIN_TRAVEL_MINUTES } from './config.js';
 
 const EARTH_RADIUS_KM = 6371;
+const toRad = (deg: number): number => (deg * Math.PI) / 180;
 
-function toRad(deg) {
-  return (deg * Math.PI) / 180;
-}
+export interface LatLng { lat: number; lng: number }
 
-export function haversineKm(lat1, lng1, lat2, lng2) {
+export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   if (![lat1, lng1, lat2, lng2].every((v) => Number.isFinite(Number(v)))) return 0;
   const dLat = toRad(Number(lat2) - Number(lat1));
   const dLng = toRad(Number(lng2) - Number(lng1));
@@ -17,7 +16,7 @@ export function haversineKm(lat1, lng1, lat2, lng2) {
 }
 
 /** Distance-based travel time at a fixed urban speed, with a 5 minute floor. */
-export function travelMinutes(from, to) {
+export function travelMinutes(from: LatLng, to: LatLng): { distance_km: number; travel_minutes: number } {
   const distanceKm = haversineKm(from.lat, from.lng, to.lat, to.lng);
   const raw = (distanceKm / AVG_SPEED_KMH) * 60;
   return {
@@ -27,11 +26,12 @@ export function travelMinutes(from, to) {
 }
 
 /** Delivery ETA = prep minutes + travel minutes. */
-export function deliveryEta(prepMinutes, restaurant, user) {
-  const travel = travelMinutes(
-    { lat: user.lat, lng: user.lng },
-    { lat: restaurant.lat, lng: restaurant.lng },
-  );
+export function deliveryEta(
+  prepMinutes: number,
+  restaurant: LatLng,
+  user: LatLng,
+): { distance_km: number; travel_minutes: number; prep_minutes: number; delivery_eta_minutes: number } {
+  const travel = travelMinutes(user, restaurant);
   const prep = Math.max(0, Math.round(Number(prepMinutes) || 0));
   return {
     distance_km: travel.distance_km,

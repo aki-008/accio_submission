@@ -1,11 +1,7 @@
 node_modules/
+dist/
 data/
 *.db
 *.db-shm
 *.db-wal
 .env
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/

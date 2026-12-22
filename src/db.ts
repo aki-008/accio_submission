@@ -4,22 +4,33 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { CONFIG } from './config.js';
 import { sanitizeRestaurantDescription } from './guardrails.js';
+import type { Dish, Restaurant } from './types.js';
 
-let db = null;
+let db: DatabaseSync | null = null;
 
-export function nowIso() {
+export function nowIso(): string {
   return new Date().toISOString();
 }
 
-export function getDb() {
+export function getDb(): DatabaseSync {
   if (!db) throw new Error('Database not initialised');
   return db;
 }
 
-export function closeDb() {
+export function closeDb(): void {
   if (db) {
     db.close();
     db = null;
+  }
+}
+
+export function parseJson<T>(value: unknown, fallback: T): T {
+  if (value == null) return fallback;
+  if (typeof value !== 'string') return value as T;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
   }
 }
 
@@ -39,7 +50,6 @@ CREATE TABLE IF NOT EXISTS users (
   is_eval INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
-
 CREATE TABLE IF NOT EXISTS auth_tokens (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -47,7 +57,6 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
   expires_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id);
-
 CREATE TABLE IF NOT EXISTS restaurants (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -64,7 +73,6 @@ CREATE TABLE IF NOT EXISTS restaurants (
 );
 CREATE INDEX IF NOT EXISTS idx_restaurants_city ON restaurants(city);
 CREATE INDEX IF NOT EXISTS idx_restaurants_cuisine ON restaurants(cuisine);
-
 CREATE TABLE IF NOT EXISTS dishes (
   id TEXT PRIMARY KEY,
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -79,7 +87,6 @@ CREATE TABLE IF NOT EXISTS dishes (
 );
 CREATE INDEX IF NOT EXISTS idx_dishes_restaurant ON dishes(restaurant_id);
 CREATE INDEX IF NOT EXISTS idx_dishes_price ON dishes(price);
-
 CREATE TABLE IF NOT EXISTS carts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
@@ -87,7 +94,6 @@ CREATE TABLE IF NOT EXISTS carts (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-
 CREATE TABLE IF NOT EXISTS cart_items (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   cart_id INTEGER NOT NULL REFERENCES carts(id) ON DELETE CASCADE,
@@ -98,7 +104,6 @@ CREATE TABLE IF NOT EXISTS cart_items (
   updated_at TEXT NOT NULL,
   UNIQUE(cart_id, dish_id)
 );
-
 CREATE TABLE IF NOT EXISTS confirmations (
   id TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -119,7 +124,6 @@ CREATE TABLE IF NOT EXISTS confirmations (
   used_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_confirmations_user ON confirmations(user_id);
-
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -145,7 +149,6 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
-
 CREATE TABLE IF NOT EXISTS order_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -154,7 +157,6 @@ CREATE TABLE IF NOT EXISTS order_events (
   note TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_order_events_order ON order_events(order_id);
-
 CREATE TABLE IF NOT EXISTS agent_sessions (
   id TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -166,8 +168,12 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_user ON agent_sessions(user_id);
 `;
 
-export function initDb(options = {}) {
-  const dbPath = options.dbPath || CONFIG.dbPath;
+// SQLite rows are untyped at runtime; domain mappers (mapUser/mapDish/...) restore types.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Row = Record<string, any>;
+
+export function initDb(options: { dbPath?: string } = {}): DatabaseSync {
+  const dbPath = options.dbPath ?? CONFIG.dbPath;
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   }
@@ -179,112 +185,91 @@ export function initDb(options = {}) {
   return db;
 }
 
-function seedIfEmpty() {
-  const row = db.prepare('SELECT COUNT(*) AS n FROM restaurants').get();
+interface SeedRestaurant {
+  id: string; name: string; city: string; cuisine: string; description: string;
+  lat: number; lng: number; rating: number; open_hours: string; is_open: boolean; price_band: number;
+}
+interface SeedDish {
+  id: string; restaurant_id: string; name: string; veg_type: Dish['veg_type'];
+  jain_friendly: boolean; spice_level: number; allergens: string[]; price: number;
+  prep_minutes: number; rating: number;
+}
+
+function seedIfEmpty(): void {
+  const database = getDb();
+  const row = database.prepare('SELECT COUNT(*) AS n FROM restaurants').get() as Row;
   if (Number(row.n) > 0) return;
 
   const datasetDir = path.resolve(process.cwd(), CONFIG.datasetDir);
   const restaurantsPath = path.join(datasetDir, 'restaurants.json');
   const dishesPath = path.join(datasetDir, 'dishes.json');
   if (!fs.existsSync(restaurantsPath) || !fs.existsSync(dishesPath)) {
-    throw new Error(
-      `Dataset not found in ${datasetDir}. Expected restaurants.json and dishes.json.`,
-    );
+    throw new Error(`Dataset not found in ${datasetDir}. Expected restaurants.json and dishes.json.`);
   }
-  const restaurants = JSON.parse(fs.readFileSync(restaurantsPath, 'utf8'));
-  const dishes = JSON.parse(fs.readFileSync(dishesPath, 'utf8'));
+  const restaurants = JSON.parse(fs.readFileSync(restaurantsPath, 'utf8')) as SeedRestaurant[];
+  const dishes = JSON.parse(fs.readFileSync(dishesPath, 'utf8')) as SeedDish[];
 
-  const insertRestaurant = db.prepare(`
+  const insertRestaurant = database.prepare(`
     INSERT INTO restaurants
       (id, name, city, cuisine, description, description_flagged, lat, lng, rating, open_hours, is_open, price_band)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  const insertDish = db.prepare(`
+  const insertDish = database.prepare(`
     INSERT INTO dishes
       (id, restaurant_id, name, veg_type, jain_friendly, spice_level, allergens, price, prep_minutes, rating)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  db.exec('BEGIN');
+  database.exec('BEGIN');
   try {
     for (const r of restaurants) {
       const sanitized = sanitizeRestaurantDescription(r.description);
       insertRestaurant.run(
-        r.id,
-        r.name,
-        r.city,
-        r.cuisine,
-        sanitized.text,
-        sanitized.flagged ? 1 : 0,
-        r.lat,
-        r.lng,
-        r.rating,
-        r.open_hours,
-        r.is_open ? 1 : 0,
-        r.price_band,
+        r.id, r.name, r.city, r.cuisine, sanitized.text, sanitized.flagged ? 1 : 0,
+        r.lat, r.lng, r.rating, r.open_hours, r.is_open ? 1 : 0, r.price_band,
       );
     }
     for (const d of dishes) {
       insertDish.run(
-        d.id,
-        d.restaurant_id,
-        d.name,
-        d.veg_type,
-        d.jain_friendly ? 1 : 0,
-        d.spice_level,
-        JSON.stringify(d.allergens || []),
-        d.price,
-        d.prep_minutes,
-        d.rating,
+        d.id, d.restaurant_id, d.name, d.veg_type, d.jain_friendly ? 1 : 0, d.spice_level,
+        JSON.stringify(d.allergens ?? []), d.price, d.prep_minutes, d.rating,
       );
     }
-    db.exec('COMMIT');
+    database.exec('COMMIT');
   } catch (err) {
-    db.exec('ROLLBACK');
+    database.exec('ROLLBACK');
     throw err;
   }
 }
 
-export function parseJson(value, fallback) {
-  if (value == null) return fallback;
-  if (typeof value !== 'string') return value;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return fallback;
-  }
-}
-
-export function mapRestaurant(row) {
-  if (!row) return null;
+export function mapRestaurant(row: Row): Restaurant {
   return {
-    id: row.id,
-    name: row.name,
-    city: row.city,
-    cuisine: row.cuisine,
-    description: row.description,
+    id: String(row.id),
+    name: String(row.name),
+    city: String(row.city),
+    cuisine: String(row.cuisine),
+    description: String(row.description),
     description_flagged: Boolean(row.description_flagged),
-    lat: row.lat,
-    lng: row.lng,
-    rating: row.rating,
-    open_hours: row.open_hours,
+    lat: Number(row.lat),
+    lng: Number(row.lng),
+    rating: Number(row.rating),
+    open_hours: String(row.open_hours),
     is_open: Boolean(row.is_open),
-    price_band: row.price_band,
+    price_band: Number(row.price_band),
   };
 }
 
-export function mapDish(row) {
-  if (!row) return null;
+export function mapDish(row: Row): Dish {
   return {
-    id: row.id,
-    restaurant_id: row.restaurant_id,
-    name: row.name,
-    veg_type: row.veg_type,
+    id: String(row.id),
+    restaurant_id: String(row.restaurant_id),
+    name: String(row.name),
+    veg_type: row.veg_type as Dish['veg_type'],
     jain_friendly: Boolean(row.jain_friendly),
-    spice_level: row.spice_level,
-    allergens: parseJson(row.allergens, []),
-    price: row.price,
-    prep_minutes: row.prep_minutes,
-    rating: row.rating,
+    spice_level: Number(row.spice_level),
+    allergens: parseJson<string[]>(row.allergens, []),
+    price: Number(row.price),
+    prep_minutes: Number(row.prep_minutes),
+    rating: Number(row.rating),
   };
 }

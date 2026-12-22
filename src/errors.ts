@@ -1,14 +1,17 @@
 export class AppError extends Error {
-  constructor(code, message, { status = 400, details = undefined } = {}) {
+  code: string;
+  status: number;
+  details?: unknown;
+  constructor(code: string, message: string, opts: { status?: number; details?: unknown } = {}) {
     super(message);
     this.name = 'AppError';
     this.code = code;
-    this.status = status;
-    this.details = details;
+    this.status = opts.status ?? 400;
+    this.details = opts.details;
   }
 }
 
-export function errorBody(err) {
+export function errorBody(err: unknown): Record<string, unknown> {
   if (err instanceof AppError) {
     return {
       error: err.code,
