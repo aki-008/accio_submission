@@ -8,8 +8,10 @@ TypeScript (Express 5) + SQLite backend seeded from `twiggy_genie_v1/`
 - **MCP server** at `/mcp` (Streamable HTTP, per-user bearer auth) with typed
   input/output schemas: `search_restaurants`, `get_menu`, `add_to_cart`,
   `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
-- **Genie web agent** at `/genie` — streaming chat (SSE) with a visible
-  tool-call trace and a live cart panel, using the same commerce functions.
+- **Genie web agent** at `/genie` — polished React + TypeScript + Tailwind UI
+  (Vite, shadcn-style structure) with streaming chat (SSE), visible collapsible
+  tool-call trace, live cart + preview confirmation panel, order tracking,
+  profile/guardrail chips, token onboarding modal, and light/dark themes.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the data model, the confirmation-id
 design, guardrails, and the agent's ask-vs-act rules.
@@ -19,11 +21,13 @@ design, guardrails, and the agent's ask-vs-act rules.
 ```bash
 npm install
 cp .env.example .env   # optional: fill OPENAI_API_KEY for the LLM Genie (see below)
-npm run build
+npm run build      # tsc (server -> dist/) + Vite (UI -> dist-web/)
 npm start          # http://localhost:3000  (MCP: /mcp, Genie: /genie)
 # or during development:
-npm run dev        # tsx watch
-npm test           # 18 tests (node:test via tsx)
+npm run dev        # API (tsx watch :3000) + Vite UI (:5173) together
+#   UI: http://localhost:5173/genie/  · component demo: http://localhost:5173/genie/demo.html
+npm test           # 19 tests (node:test via tsx; pinned to deterministic provider)
+npm run typecheck  # server + web TypeScript
 npm run eval       # 40 sample intents, deterministic Genie (free, reproducible)
 npm run eval -- --llm   # same intents through the OpenAI Genie (needs a key; reports cost)
 ```
@@ -51,6 +55,49 @@ This creates a fresh user with that profile; the token is the MCP bearer token
 (and REST `Authorization: Bearer <token>`). Real users can instead
 `POST /api/auth/signup` → `POST /api/auth/login` and update their profile with
 `PATCH /api/profile` (address, diet, allergens, default budget).
+
+## Genie UI (React + Tailwind + shadcn structure)
+
+The `/genie` page is a React 19 + TypeScript app bundled by Vite and served by
+Express from `dist-web/` (base path `/genie/`). It keeps the original SSE
+contract (`POST /api/genie/chat`) and adds:
+
+- **Token onboarding** — paste a bearer token or generate an eval profile
+  (diet, allergens, city, budget) from the UI; stored in `localStorage`.
+- **Chat** — the integrated `components/ui/chat-composer.tsx` (framer-motion
+  animations, emoji picker, `@` quick-prompts, provider selector, stop button)
+  wired to `tool` / `message` / `cart` / `done` / `error` SSE events.
+- **Tool trace** — every `tool` event renders as an expandable step with
+  args and result summary, attached to the assistant message.
+- **Live cart** — restaurant, items (veg mark, spice, Jain flag), totals,
+  budget/₹2,000 warnings, pending-preview confirmation card, refresh/clear.
+- **Order tracking** — after `place_order`, status timeline polls
+  `GET /api/orders/:id/track` and supports cancellation.
+- **Theme** — light/dark toggle persisted locally.
+
+Project structure (shadcn conventions, root-level `components/ui`):
+
+```
+components/ui/chat-composer.tsx   supplied component (enhanced with controlled
+                                  messages/sending, tool trace, quick prompts, empty state)
+components/genie/                 cart-panel.tsx, order-tracker.tsx, connect-modal.tsx
+lib/utils.ts                      cn() = clsx + tailwind-merge
+app/globals.css                   Tailwind v4 entry + theme vars
+app/genie.tsx, app/api.ts         Genie app + SSE client
+app/main.tsx, demo-main.tsx       Vite entries
+demo.tsx                          ChatComposerDemo (standalone component demo)
+components.json                   shadcn config (aliases point at @/*, css app/globals.css)
+vite.config.ts, tsconfig.web.json Vite config (@ -> repo root), web TS config
+```
+
+**Why `/components/ui` is the project root:** `components.json` and
+`tsconfig.web.json` map `@/*` to the repository root (`"./*"`), so shadcn's
+default `/components/ui` folder and `@/lib/utils` import resolve exactly as
+written. Keep new shadcn components under `components/ui/`; Tailwind scans the
+whole project from `app/globals.css`. The demo page is served at
+`/genie/demo.html` after `npm run build` (or `http://localhost:5173/genie/demo.html`
+in dev). Install extra shadcn components with `npx shadcn@latest add <name>`
+(uses `components.json`).
 
 ## MCP
 
@@ -200,6 +247,11 @@ src/
   db.ts        SQLite schema + seed from twiggy_genie_v1/
   eta.ts       haversine travel time; config.ts / errors.ts / types.ts
 scripts/eval.ts   40-intent eval runner
-tests/commerce.test.ts  18 tests (guardrails, confirmation flow, lifecycle, HTTP+MCP contract, agent, stubbed-LLM loop)
-public/genie.html       Genie chat UI
+tests/commerce.test.ts  19 tests (guardrails, confirmation flow, lifecycle, HTTP+MCP contract, agent, stubbed-LLM loop)
+components/ui/         shadcn-style UI components (chat-composer.tsx)
+components/genie/      Genie-specific CartPanel, OrderTracker, ConnectModal
+app/                   React app (genie.tsx, api.ts, globals.css, entries)
+lib/utils.ts           cn() helper
+demo.tsx, demo.html    standalone ChatComposer demo entry
+vite.config.ts         Vite build (-> dist-web/, base /genie/, @ alias)
 ```

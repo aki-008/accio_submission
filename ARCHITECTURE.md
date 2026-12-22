@@ -8,7 +8,7 @@ Three pieces, one codebase (TypeScript, Express 5, SQLite via `node:sqlite`):
   (Claude/Cursor/│  8 tools, bearer per user    │  │
    Inspector)    └──────────────────────────────┘  │
                                                    ▼
-  Browser ─────►│  /genie web chat (SSE)        commerce.ts ──► SQLite
+  Browser ─────►│  /genie React UI (SSE)        commerce.ts ──► SQLite
                 │  /api/genie/chat ─► agent.ts ─┘   search/menu/cart
   REST client ──►│  /api/*          ──────────────►  preview/place/orders
                  └──────────────────────────────┘
@@ -17,6 +17,21 @@ Three pieces, one codebase (TypeScript, Express 5, SQLite via `node:sqlite`):
 The Genie agent and the MCP server call the **same service functions**
 (`searchRestaurants`, `addToCart`, `previewOrder`, `placeOrder`, …), so guardrails
 cannot drift between surfaces.
+
+## Genie UI
+
+`/genie` is a Vite-built React 19 + TypeScript + Tailwind CSS v4 SPA
+(`app/`, `components/`, `lib/`, output `dist-web/`, served statically by
+Express with `GET /genie` -> `dist-web/index.html`). `components.json` plus the
+`@/*` -> repo-root alias in `tsconfig.web.json` / `vite.config.ts` keep the
+shadcn default `components/ui` path. The chat surface is
+`components/ui/chat-composer.tsx` used in controlled mode: the parent
+(`app/genie.tsx`) owns messages, parses the SSE stream from
+`POST /api/genie/chat` (`tool`, `message`, `cart`, `done`, `error`), and feeds
+tool calls into each assistant message. The cart sidebar, confirmation-preview
+banner, polling order tracker, token modal, and guardrail profile chips all
+call the existing REST endpoints; no backend contract changed. `demo.tsx` /
+`demo.html` mount the component standalone with its built-in mock replies.
 
 ## Data model (SQLite, seeded from `twiggy_genie_v1/`)
 

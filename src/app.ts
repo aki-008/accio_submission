@@ -303,11 +303,38 @@ export function createApp(): express.Express {
     }
   }));
 
-  app.get('/genie', (_req, res) => {
-    const file = path.resolve(process.cwd(), 'public/genie.html');
-    if (fs.existsSync(file)) res.sendFile(file);
-    else res.type('html').send('<h1>Genie</h1><p>Chat UI not built.</p>');
-  });
+  // Built React SPA (Vite -> dist-web, base /genie/). Run `npm run build` first.
+  const webDist = path.resolve(process.cwd(), 'dist-web');
+  const webIndex = path.join(webDist, 'index.html');
+  if (fs.existsSync(webIndex)) {
+    app.get('/genie', (_req, res) => {
+      res.sendFile(webIndex);
+    });
+    app.use('/genie', express.static(webDist, { index: 'index.html' }));
+    app.get('/genie/', (_req, res) => {
+      res.sendFile(webIndex);
+    });
+    // SPA fallback for client-side routes under /genie (skip missing assets).
+    app.get(/^\/genie(\/.*)?$/, (req, res, next) => {
+      if (path.extname(req.path)) {
+        next();
+        return;
+      }
+      res.sendFile(webIndex);
+    });
+  } else {
+    app.get(['/genie', '/genie/'], (_req, res) => {
+      res
+        .status(503)
+        .type('html')
+        .send(
+          '<!doctype html><meta charset="utf-8"><title>Genie — Twiggy</title>' +
+            '<body style="font-family:system-ui;padding:2rem"><h1>Genie UI not built</h1>' +
+            '<p>Run <code>npm run build</code> (or <code>npm run dev</code> and open ' +
+            '<a href="http://localhost:5173/genie/">http://localhost:5173/genie/</a>).</p></body>',
+        );
+    });
+  }
 
   app.get('/', (_req, res) => {
     res.redirect('/genie');
