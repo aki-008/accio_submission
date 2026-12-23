@@ -17,7 +17,7 @@
     "eval": "tsx scripts/eval.ts"
   },
   "engines": {
-    "node": ">=22.5"
+    "node": "24.x"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

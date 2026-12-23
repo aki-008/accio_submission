@@ -59,7 +59,9 @@ export function envNumber(name: string, fallback: number): number {
 
 export const CONFIG = {
   port: envNumber('PORT', 3000),
-  dbPath: process.env.DB_PATH || './data/twiggy.db',
+  // Serverless filesystems are read-only except /tmp: on Vercel keep the
+  // SQLite file there (ephemeral per instance — see README "Deploying").
+  dbPath: process.env.DB_PATH || (process.env.VERCEL ? '/tmp/twiggy.db' : './data/twiggy.db'),
   confirmationTtlMs: envNumber('CONFIRMATION_TTL_MS', 10 * 60 * 1000),
   orderStageMs: envNumber('ORDER_STAGE_MS', 6000),
   tokenTtlDays: envNumber('TOKEN_TTL_DAYS', 30),

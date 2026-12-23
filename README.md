@@ -36,6 +36,20 @@ The SQLite DB (`data/twiggy.db`) is created and seeded automatically on first
 boot from `twiggy_genie_v1/*.json`. No external services are required; an
 OpenAI key is optional (see Genie providers below).
 
+## Deploying on Vercel
+
+`vercel.json` + `api/index.js` wrap the built Express app (`dist/`) as a
+serverless function: static UI from `dist-web/`, and `/api/*`, `/mcp`,
+`/health` rewritten to the function. Import the repo in Vercel (Node 24),
+set `OPENAI_*` env vars in the dashboard if wanted (`.env` is gitignored and
+never deployed), and deploy — no extra settings needed.
+
+> **SQLite caveat:** serverless filesystems are read-only except `/tmp`, so
+> on Vercel the DB lives at `/tmp/twiggy.db` and the dataset re-seeds on cold
+> starts. Tokens, carts and orders are therefore **ephemeral** (they can
+> reset or differ between instances) — fine for demos/evals, but use a
+> persistent host (or a real database) for durable data.
+
 Configuration via env (`.env` supported): `PORT` (3000), `DB_PATH`
 (`./data/twiggy.db`), `DATASET_DIR` (`./twiggy_genie_v1`),
 `CONFIRMATION_TTL_MS` (600000), `ORDER_STAGE_MS` (6000 — simulator stage
