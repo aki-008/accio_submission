@@ -1,5 +1,7 @@
 # Twiggy Commerce API + MCP Server + Genie
 
+## Deployed URl [https://accio-submission.vercel.app/genie]
+
 TypeScript (Express 5) + SQLite backend seeded from `twiggy_genie_v1/`
 (120 restaurants, 3,000 dishes, 6 cities), exposing:
 
