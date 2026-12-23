@@ -66,11 +66,16 @@ contract (`POST /api/genie/chat`) and adds:
   (diet, allergens, city, budget) from the UI; stored in `localStorage`.
 - **Chat** — the integrated `components/ui/chat-composer.tsx` (framer-motion
   animations, emoji picker, `@` quick-prompts, provider selector, stop button)
-  wired to `tool` / `message` / `cart` / `done` / `error` SSE events.
+  wired to `tool` / `message` / `cart` / `done` / `error` SSE events. Assistant
+  replies render as GitHub-flavoured Markdown (lists, bold, inline code, tables,
+  links, code blocks) via `react-markdown` + `remark-gfm`.
 - **Tool trace** — every `tool` event renders as an expandable step with
   args and result summary, attached to the assistant message.
 - **Live cart** — restaurant, items (veg mark, spice, Jain flag), totals,
   budget/₹2,000 warnings, pending-preview confirmation card, refresh/clear.
+  The cart is reconciled from `GET /api/cart` after every agent turn, when the
+  order status changes, on focus, and every 5s; SSE updates are revision-guarded
+  so stale hydration responses can never overwrite the latest cart.
 - **Order tracking** — after `place_order`, status timeline polls
   `GET /api/orders/:id/track` and supports cancellation.
 - **Theme** — light/dark toggle persisted locally.

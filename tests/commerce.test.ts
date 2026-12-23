@@ -143,6 +143,7 @@ test('confirmation flow: place needs preview, is single-use, cart change invalid
   const p2 = previewOrder(vegUser, {}) as { confirmation_id: string };
   const order = placeOrder(vegUser, { confirmation_id: p2.confirmation_id }) as { order_id: number; status: string };
   assert.equal(order.status, 'PLACED');
+  assert.equal(viewCart(vegUser).empty, true, 'placing an order must clear the cart');
   assert.throws(() => placeOrder(vegUser, { confirmation_id: p2.confirmation_id }), (e: unknown) => e instanceof AppError && e.code === 'CONFIRMATION_USED');
   // Per-user isolation on tracking
   assert.throws(() => trackOrder(jainUser, { order_id: order.order_id }), (e: unknown) => e instanceof AppError && e.code === 'ORDER_NOT_FOUND');
@@ -358,6 +359,7 @@ test('llm agent (stubbed OpenAI): search→add→preview, place blocked without 
   const turn2 = await processMessageLLM(user, 'yes', 'llm-session-1', undefined, stub2 as never);
   assert.ok(turn2.order, 'yes should place the previewed order');
   assert.equal((turn2.order as { status: string }).status, 'PLACED');
+  assert.equal(turn2.cart.empty, true, 'agent result cart must be re-read after place_order');
 });
 
 test('dispatcher falls back to deterministic when OPENAI_API_KEY is missing', async () => {

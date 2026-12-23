@@ -121,6 +121,32 @@ export function GenieApp() {
   const [trackedOrder, setTrackedOrder] = useState<TrackedOrder | null>(null);
   const [trackedOrderId, setTrackedOrderId] = useState<number | null>(null);
 
+  // Monotonic cart revision: SSE events always win over slower GET /api/cart
+  // responses (e.g. hydration or a poll that started before an agent turn).
+  const cartSeq = useRef(0);
+  const lastOrderStatusRef = useRef<{ id: number; status: string } | null>(null);
+
+  const applyCart = useCallback((next: CartView) => {
+    cartSeq.current += 1;
+    if (next.empty) setPendingPreview(null);
+    setCart(next);
+  }, []);
+
+  const syncCart = useCallback(async () => {
+    if (!token) return;
+    const seq = cartSeq.current;
+    try {
+      const data = await apiJson<CartView>("/api/cart", { token });
+      if (cartSeq.current === seq) {
+        cartSeq.current += 1;
+        if (data.empty) setPendingPreview(null);
+        setCart(data);
+      }
+    } catch {
+      /* keep last known cart */
+    }
+  }, [token]);
+
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle("dark", theme === "dark");
@@ -148,6 +174,9 @@ export function GenieApp() {
       setAuthChecking(false);
       return;
     }
+    // Invalidate any in-flight cart request from a previous token.
+    cartSeq.current += 1;
+    const seq = cartSeq.current;
     let cancelled = false;
     setAuthChecking(true);
     (async () => {
@@ -160,7 +189,11 @@ export function GenieApp() {
           apiJson<{ orders: TrackedOrder[] }>("/api/orders", { token }).catch(() => null),
         ]);
         if (cancelled) return;
-        if (cartData) setCart(cartData);
+        // Only apply hydration if no SSE/poll cart update landed while loading.
+        if (cartData && cartSeq.current === seq) {
+          cartSeq.current += 1;
+          setCart(cartData);
+        }
         const latest =
           ordersData?.orders?.reduce<TrackedOrder | null>(
             (best, order) => (!best || order.order_id > best.order_id ? order : best),
@@ -173,6 +206,7 @@ export function GenieApp() {
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 401) {
+          cartSeq.current += 1;
           setToken("");
           writeStorage(TOKEN_KEY, null);
           setUser(null);
@@ -206,8 +240,18 @@ export function GenieApp() {
       try {
         const data = await apiJson<TrackedOrder>(`/api/orders/${trackedOrderId}/track`, { token });
         if (cancelled) return;
+        const prev = lastOrderStatusRef.current;
+        lastOrderStatusRef.current = { id: data.order_id, status: data.status };
         setTrackedOrder(data);
-        if (data.status === "DELIVERED" || data.status === "CANCELLED") stopPolling();
+        // Re-sync the cart whenever the order lifecycle moves (delivery/cancel
+        // should always leave the sidebar matching the server's cart).
+        if (prev && prev.id === data.order_id && prev.status !== data.status) {
+          void syncCart();
+        }
+        if (data.status === "DELIVERED" || data.status === "CANCELLED") {
+          stopPolling();
+          void syncCart();
+        }
       } catch {
         /* next tick retries */
       }
@@ -219,7 +263,26 @@ export function GenieApp() {
       cancelled = true;
       stopPolling();
     };
-  }, [token, trackedOrderId]);
+  }, [token, trackedOrderId, syncCart]);
+
+  // Keep the cart reconciled with the server: on focus and on a light interval
+  // (covers external REST/MCP edits and any missed SSE update).
+  useEffect(() => {
+    if (!token) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void syncCart();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void syncCart();
+    }, 5000);
+    return () => {
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
+    };
+  }, [token, syncCart]);
 
   const saveConnection = useCallback((nextToken: string, nextUser: UserProfile) => {
     setToken(nextToken);
@@ -232,6 +295,8 @@ export function GenieApp() {
   const disconnect = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    cartSeq.current += 1;
+    lastOrderStatusRef.current = null;
     setSending(false);
     setToken("");
     setUser(null);
@@ -249,27 +314,29 @@ export function GenieApp() {
   const refreshCart = useCallback(async () => {
     if (!token) return;
     setCartLoading(true);
+    const seq = cartSeq.current;
     try {
-      setCart(await apiJson<CartView>("/api/cart", { token }));
+      const data = await apiJson<CartView>("/api/cart", { token });
+      if (cartSeq.current === seq) applyCart(data);
     } catch {
       /* keep last cart */
     } finally {
       setCartLoading(false);
     }
-  }, [token]);
+  }, [token, applyCart]);
 
   const clearCart = useCallback(async () => {
     if (!token) return;
     setCartClearing(true);
     try {
-      setCart(await apiJson<CartView>("/api/cart", { method: "DELETE", token }));
+      applyCart(await apiJson<CartView>("/api/cart", { method: "DELETE", token }));
       setPendingPreview(null);
     } catch {
       /* keep last cart */
     } finally {
       setCartClearing(false);
     }
-  }, [token]);
+  }, [token, applyCart]);
 
   const sendMessage = useCallback(
     async (rawText: string) => {
@@ -312,11 +379,11 @@ export function GenieApp() {
                 );
               }
             } else if (event === "cart") {
-              setCart(data as CartView);
+              applyCart(data as CartView);
             } else if (event === "done") {
               const result = data as AgentResult;
               if (result.session_id) setSessionId(result.session_id);
-              if (result.cart) setCart(result.cart);
+              if (result.cart) applyCart(result.cart);
               const tools: ChatToolCall[] | undefined = result.tool_calls?.length
                 ? result.tool_calls.map((t) => ({
                     tool: t.tool,
@@ -337,6 +404,7 @@ export function GenieApp() {
                 setPendingPreview(null);
                 const order = result.order as unknown as TrackedOrder;
                 if (typeof order.order_id === "number") {
+                  lastOrderStatusRef.current = { id: order.order_id, status: order.status };
                   setTrackedOrder(order);
                   setTrackedOrderId(order.order_id);
                 }
@@ -351,6 +419,8 @@ export function GenieApp() {
             }
           },
         });
+        // Canonical reconciliation after every completed agent turn.
+        void syncCart();
       } catch (err) {
         const aborted =
           (err instanceof DOMException && err.name === "AbortError") ||
@@ -390,7 +460,7 @@ export function GenieApp() {
         setSending(false);
       }
     },
-    [sending, token, sessionId],
+    [sending, token, sessionId, applyCart, syncCart],
   );
 
   const modelOptions = useMemo<ChatModelOption[]>(() => {
@@ -599,7 +669,11 @@ export function GenieApp() {
             <OrderTracker
               order={trackedOrder}
               token={token}
-              onOrderChange={(next) => setTrackedOrder(next)}
+              onOrderChange={(next) => {
+                lastOrderStatusRef.current = { id: next.order_id, status: next.status };
+                setTrackedOrder(next);
+                if (next.status === "CANCELLED" || next.status === "DELIVERED") void syncCart();
+              }}
             />
           )}
 

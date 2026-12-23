@@ -18,6 +18,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MarkdownMessage } from "@/components/ui/markdown";
 
 export type ChatModel = "Swift" | "Balanced" | "Deep" | (string & {});
 
@@ -429,36 +430,39 @@ export function ChatComposer({
                     ))}
                   </div>
                 )}
-                {m.text && (
-                  <p
-                    className={cn(
-                      "max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-[13px] leading-relaxed",
-                      m.role === "user"
-                        ? "rounded-br-md bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                        : m.error
-                          ? "rounded-bl-md border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+                {m.text &&
+                  (m.role === "user" ? (
+                    <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-zinc-900 px-3.5 py-2 text-[13px] leading-relaxed text-white dark:bg-zinc-100 dark:text-zinc-900">
+                      {m.text.split(/(@\w+)/g).map((part, i) =>
+                        /^@\w+$/.test(part) ? (
+                          <span key={i} className="font-medium text-sky-300 dark:text-sky-600">
+                            {part}
+                          </span>
+                        ) : (
+                          part
+                        ),
+                      )}
+                    </p>
+                  ) : (
+                    <div
+                      className={cn(
+                        "max-w-[92%] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[13px] leading-relaxed",
+                        m.error
+                          ? "border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
                           : m.stopped
-                            ? "rounded-bl-md border border-dashed border-zinc-200 text-zinc-400 dark:border-zinc-700 dark:text-zinc-500"
-                            : "rounded-bl-md bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200",
-                    )}
-                  >
-                    {m.text.split(/(@\w+)/g).map((part, i) =>
-                      /^@\w+$/.test(part) ? (
+                            ? "border border-dashed border-zinc-200 text-zinc-400 dark:border-zinc-700 dark:text-zinc-500"
+                            : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200",
+                      )}
+                    >
+                      <MarkdownMessage text={m.text} />
+                      {sending && messages[messages.length - 1]?.id === m.id && (
                         <span
-                          key={i}
-                          className={cn(
-                            "font-medium",
-                            m.role === "user" ? "text-sky-300 dark:text-sky-600" : "text-sky-600 dark:text-sky-400",
-                          )}
-                        >
-                          {part}
-                        </span>
-                      ) : (
-                        part
-                      ),
-                    )}
-                  </p>
-                )}
+                          aria-hidden
+                          className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse rounded-sm bg-zinc-400 align-middle dark:bg-zinc-500"
+                        />
+                      )}
+                    </div>
+                  ))}
               </motion.div>
             ))}
             {sending && (
