@@ -76,8 +76,17 @@ changed). Diet logic: `jain` ⇒ veg + `jain_friendly`; `veg` ⇒ veg only;
 alias map (`peanuts→peanut`, `prawn→shellfish`, `wheat→gluten`, …) for both
 profiles and dishes. Closed restaurants are rejected at add/preview/place.
 Restaurant/menu text is treated as data: descriptions are sanitised at seed
-time and dish/restaurant names are length-capped/control-char-stripped before
-any agent context.
+time and again on read, and dish/restaurant names are length-capped/
+control-char-stripped before any agent context. User turns are also checked
+before the agent runs: `detectInjection` folds Unicode/zero-width characters,
+collapses spacing/punctuation/leetspeak and catches instruction overrides,
+role/jailbreak attempts and off-topic recitation requests. A flagged turn is
+refused with a fixed in-role food-ordering reply (`ignored_injection=true`) on
+both the deterministic and LLM paths; it never reaches a tool or the model and
+is not written to session history. The LLM system prompt additionally locks
+the agent to food ordering and wraps the current user message as untrusted
+`<user_message>` data. `preview_order` refuses injected addresses and falls
+back to the profile address.
 
 ## ETA
 

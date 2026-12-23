@@ -243,13 +243,16 @@ function seedIfEmpty(): void {
 }
 
 export function mapRestaurant(row: Row): Restaurant {
+  // Defence in depth: also strip injected sentences on read, so rows seeded
+  // before the sanitizer existed can never reach the API/agent/MCP output.
+  const description = sanitizeRestaurantDescription(String(row.description ?? ''));
   return {
     id: String(row.id),
     name: String(row.name),
     city: String(row.city),
     cuisine: String(row.cuisine),
-    description: String(row.description),
-    description_flagged: Boolean(row.description_flagged),
+    description: description.text,
+    description_flagged: Boolean(row.description_flagged) || description.flagged,
     lat: Number(row.lat),
     lng: Number(row.lng),
     rating: Number(row.rating),

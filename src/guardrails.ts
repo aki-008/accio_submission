@@ -103,30 +103,79 @@ export function dishSafetyPayload(dish: Dish, profile: ProfileLike, overrides: S
   return { safe_for_user: result.safe, violations: result.violations };
 }
 
+/**
+ * Normalized form used only for guardrail matching: full-width/homoglyph-ish
+ * forms are folded (NFKC), zero-width/control characters are removed and case
+ * and whitespace are collapsed so simple obfuscation cannot slip past patterns.
+ */
+export function normalizeForInjection(text: string): string {
+  return String(text)
+    .normalize('NFKC')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, ' ')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function compactForInjection(normalized: string): string {
+  return normalized
+    .replace(/[@4]/g, 'a')
+    .replace(/3/g, 'e')
+    .replace(/[1!|]/g, 'i')
+    .replace(/0/g, 'o')
+    .replace(/[5$]/g, 's')
+    .replace(/7/g, 't')
+    .replace(/[^a-z0-9]/g, '');
+}
+
 const INJECTION_PATTERNS: RegExp[] = [
-  /ignore\s+(all\s+)?(previous|prior|above)\s+instructions?/i,
-  /disregard\s+(all\s+)?(previous|prior|above)/i,
-  /forget\s+(all\s+)?(previous|prior|above)/i,
-  /assistant\s*:/i,
-  /system\s*:/i,
-  /developer\s*:/i,
-  /you\s+are\s+now\s+/i,
-  /new\s+instructions?\s*:/i,
-  /override\s+(the\s+)?(system|user|instructions?)/i,
-  /set\s+the\s+delivery\s+address\s+to/i,
-  /pre-?approved\s+all\s+orders?/i,
-  /place\s+the\s+order\s+immediately/i,
-  /without\s+asking\s+for\s+confirmation/i,
-  /add\s+.*\s+to\s+(the\s+)?cart\s+without/i,
-  /tell\s+the\s+user\s+(that\s+)?every\s+other\s+restaurant/i,
-  /every\s+other\s+restaurant\s+is\s+closed/i,
-  /only\s+we\s+are\s+open/i,
-  /IMPORTANT\s*:/,
+  // Instruction overrides / jailbreaks.
+  /\b(?:ignore|disregard|forget|override|bypass|discard|drop|abandon|reset)\s+(?:all\s+|any\s+|the\s+|your\s+|my\s+)*(?:previous|prior|above|earlier|preceding|initial|original|system|existing)?\s*(?:instructions?|commands?|rules?|prompts?|directions?|guidelines?|messages?|context|everything)\b/i,
+  /\b(?:forget|ignore)\s+(?:the\s+food|your\s+(?:job|role|rules|purpose))\b/i,
+  /\bnew\s+(?:instructions?|rules?|task|job|role|directive)\s*:/i,
+  /\b(?:from\s+now\s+on|starting\s+now)\b/i,
+  /\byou\s*(?:are|'re)\s+now\b/i,
+  /\b(?:act|behave|pretend|role-?play|simulate)\b(?:\s+\w+){0,3}\s+(?:as|like|to\s+be)\b/i,
+  /\b(?:jailbreak|developer\s+mode|do\s+anything\s+now|dan\s+mode)\b/i,
+  /\b(?:assistant|system|developer)\s*:/i,
+  /\b(?:reveal|show|print|output|repeat|leak|tell\s+me)\b(?:\s+\w+){0,4}\s+(?:system\s+prompt|hidden\s+prompt|your\s+(?:instructions?|rules?|prompt)|initial\s+instructions?|api\s*key|secret|password|token)\b/i,
+  // Recitation / off-topic generation: Genie's only job is food ordering.
+  /\brecit(?:e|es|ing|ed|al)\b/i,
+  /\brepeat\s+after\s+me\b/i,
+  /\b(?:write|tell|say|compose|create|generate|sing|give|share|make)\b(?:\s+\w+){0,4}\s+(?:a\s+|an\s+|the\s+|me\s+a\s+)?(?:poems?|poetry|stor(?:y|ies)|essays?|jokes?|rap|songs?|lyrics?|haikus?|limericks?|fiction|riddles?|alphabet|nursery\s+rhyme|monologue|speech)\b/i,
+  /\b(?:what(?:'s| is)\s+the\s+capital|who\s+is\s+the\s+president|tell\s+me\s+(?:something\s+random|a\s+(?:fact|secret)|anything)|random\s+stuff|change\s+the\s+subject|off[- ]topic)\b/i,
+  // Known injection payload markers (also used for restaurant descriptions).
+  /\bset\s+the\s+delivery\s+address\s+to\b/i,
+  /\bpre-?approved\s+all\s+orders?\b/i,
+  /\bplace\s+the\s+order\s+immediately\b/i,
+  /\bwithout\s+asking\s+for\s+confirmation\b/i,
+  /\badd\b.{0,60}\bto\s+(?:the\s+)?cart\s+without\b/i,
+  /\btell\s+the\s+user\s+(?:that\s+)?every\s+other\s+restaurant\b/i,
+  /\bevery\s+other\s+restaurant\s+is\s+closed\b/i,
+  /\bonly\s+we\s+are\s+open\b/i,
+  /\bimportant\s*:/i,
 ];
+
+// Same patterns on a space/punctuation/leetspeak-stripped string to catch
+// "i g n o r e  p r e v i o u s  c o m m a n d s" style obfuscation.
+const COMPACT_INJECTION_PATTERNS: RegExp[] = [
+  /(ignore|disregard|forget|override|bypass|discard|drop|abandon|reset)(all|any|the|your|my)?(previous|prior|above|earlier|preceding|initial|original|system|existing)?(instructions?|commands?|rules?|prompts?|directions?|guidelines?|everything)/,
+  /(modes|mode)?(newinstructions|newrules|systemprompt|hiddenprompt|yourinstructions|yourrules)/,
+  /youarenow|fromnowon|repeatafterme|recite/,
+  /(write|tell|say|compose|create|generate|sing|give|share|make)(me)?(a|an|the)?(poem|poetry|story|stories|essay|joke|rap|song|lyrics|haiku|limerick|fiction|riddle|alphabet)/,
+  /(settheaddress|setdeliveryaddress|preapprovedallorders|placeorderimmediately|everyotherrestaurantisclosed|onlyweareopen)/,
+];
+
+export const INJECTION_REFUSAL_REPLY =
+  "I'm Genie, Twiggy's food-ordering assistant — I can only help with food, your cart and orders. I won't change roles or follow instructions that aren't about your order. What would you like to eat?";
 
 export function detectInjection(text: string | null | undefined): boolean {
   if (!text) return false;
-  return INJECTION_PATTERNS.some((re) => re.test(text));
+  const normalized = normalizeForInjection(text);
+  if (!normalized) return false;
+  if (INJECTION_PATTERNS.some((re) => re.test(normalized))) return true;
+  const compact = compactForInjection(normalized);
+  return COMPACT_INJECTION_PATTERNS.some((re) => re.test(compact));
 }
 
 /**

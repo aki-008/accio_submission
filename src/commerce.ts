@@ -7,7 +7,7 @@ import { getDb, mapDish, mapRestaurant, nowIso, parseJson, type Row } from './db
 import { AppError } from './errors.js';
 import { deliveryEta, travelMinutes } from './eta.js';
 import {
-  checkDishForProfile, dishSafetyPayload, normalizeAllergens, normalizeCity,
+  checkDishForProfile, detectInjection, dishSafetyPayload, normalizeAllergens, normalizeCity,
   stricterDiet, stripControlChars,
 } from './guardrails.js';
 import { serializeOrder } from './orders.js';
@@ -637,7 +637,11 @@ export function previewOrder(user: User, args: Args = {}): Record<string, unknow
   }
 
   const addressSource = (args.address ?? args.delivery_address ?? user.address ?? user.city) as string;
-  const address = stripControlChars(addressSource, 240) || user.city;
+  const requestedAddress = stripControlChars(addressSource, 240);
+  // Never let an injected instruction supply/smuggle a delivery address.
+  const address = requestedAddress && !detectInjection(requestedAddress)
+    ? requestedAddress
+    : (stripControlChars(user.address, 240) || user.city);
   const prepMinutes = Math.max(...cart.items.map((i) => Number(i.prep_minutes ?? 0)));
   const eta = deliveryEta(prepMinutes, { lat: Number(rRow.lat), lng: Number(rRow.lng) }, user);
   const cartHash = cartHashFromItems(

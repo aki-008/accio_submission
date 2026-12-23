@@ -7,7 +7,9 @@ import {
 import { HIGH_VALUE_THRESHOLD, llmConfig } from './config.js';
 import { getDb, nowIso, parseJson, type Row } from './db.js';
 import { AppError, errorBody } from './errors.js';
-import { normalizeAllergen, normalizeAllergens, stripControlChars } from './guardrails.js';
+import {
+  detectInjection, INJECTION_REFUSAL_REPLY, normalizeAllergen, normalizeAllergens, stripControlChars,
+} from './guardrails.js';
 import { cancelOrder, getPreferences, trackOrder } from './orders.js';
 import type { Diet, User } from './types.js';
 
@@ -170,6 +172,14 @@ export async function processDeterministicMessage(
     onEvent?.({ type: 'cart', cart: result.cart });
     return result;
   };
+
+  // Prompt-injection / role-override guard, enforced before any intent parsing
+  // or tool call: Genie only ever does food ordering and never changes roles.
+  if (detectInjection(text)) {
+    result.ignored_injection = true;
+    result.asks_clarifying_question = true;
+    return finish(INJECTION_REFUSAL_REPLY);
+  }
 
   const callTool = <T>(tool: string, args: Record<string, unknown>, fn: () => T): T => {
     try {

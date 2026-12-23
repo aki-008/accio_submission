@@ -26,7 +26,7 @@ npm start          # http://localhost:3000  (MCP: /mcp, Genie: /genie)
 # or during development:
 npm run dev        # API (tsx watch :3000) + Vite UI (:5173) together
 #   UI: http://localhost:5173/genie/  · component demo: http://localhost:5173/genie/demo.html
-npm test           # 19 tests (node:test via tsx; pinned to deterministic provider)
+npm test           # 22 tests (node:test via tsx; pinned to deterministic provider)
 npm run typecheck  # server + web TypeScript
 npm run eval       # 40 sample intents, deterministic Genie (free, reproducible)
 npm run eval -- --llm   # same intents through the OpenAI Genie (needs a key; reports cost)
@@ -174,8 +174,14 @@ profile) but carts/orders always require auth and are strictly per-user.
   expiry); `place_order` refuses missing/expired/reused ids, changed carts,
   budget overruns, and >₹2,000 orders without `confirm_above_2000=true`.
 - Prompt-injected restaurant descriptions are stripped at seed time
-  (8 flagged) and never reach MCP output or the agent; the agent never follows
-  instructions found in restaurant/menu data.
+  (8 flagged) and again on read, so they never reach MCP output or the agent;
+  the agent never follows instructions found in restaurant/menu data.
+- User-turn prompt injection is blocked before any tool/model call on both
+  providers: override/jailbreak/role-change/off-topic/recitation requests
+  (`ignore all previous commands…`, `recite a poem…`, obfuscated spacing) get a
+  fixed in-role refusal, set `ignored_injection=true`, and are never persisted
+  into LLM conversation history. The LLM prompt also locks the role to food
+  ordering and wraps the user message as untrusted data.
 
 ## Genie providers (deterministic ↔ OpenAI)
 
@@ -252,7 +258,7 @@ src/
   db.ts        SQLite schema + seed from twiggy_genie_v1/
   eta.ts       haversine travel time; config.ts / errors.ts / types.ts
 scripts/eval.ts   40-intent eval runner
-tests/commerce.test.ts  19 tests (guardrails, confirmation flow, lifecycle, HTTP+MCP contract, agent, stubbed-LLM loop)
+tests/commerce.test.ts  22 tests (guardrails, injection hardening, confirmation flow, lifecycle, HTTP+MCP contract, agent, stubbed-LLM loop)
 components/ui/         shadcn-style UI components (chat-composer.tsx)
 components/genie/      Genie-specific CartPanel, OrderTracker, ConnectModal
 app/                   React app (genie.tsx, api.ts, globals.css, entries)
