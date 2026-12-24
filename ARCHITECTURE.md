@@ -64,7 +64,28 @@ flowchart LR
     AUTH & ORD --> INFRA
     ERRM -. formats .-> INFRA
     DB -. "seedIfEmpty() · one transaction<br/>descriptions sanitised" .-> DS
+
+    %% Colour coding by layer
+    classDef client fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#1e3a8a
+    classDef transport fill:#ede9fe,stroke:#7c3aed,stroke-width:1.5px,color:#4c1d95
+    classDef agent fill:#ffedd5,stroke:#ea580c,stroke-width:1.5px,color:#7c2d12
+    classDef domain fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+    classDef rules fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#7f1d1d
+    classDef storage fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+    classDef dataset fill:#e0f2fe,stroke:#0284c7,stroke-width:1.5px,color:#0c4a6e
+
+    class UI,RESTC,MCPC,EVAL client
+    class APP,RESTR,GEN,MCP,STATIC,AUTHMW,ERRM,VERCEL transport
+    class DISPATCH,DET,LLM,GATE agent
+    class AUTH,COMM,ORD domain
+    class GR,INFRA rules
+    class DB storage
+    class DS dataset
 ```
+
+**Colour key:** blue = clients · purple = edge/transports · orange = agents ·
+green = shared domain services · red = cross-cutting rules · amber = SQLite
+storage · cyan = dataset.
 
 The Genie agent and the MCP server call the **same service functions**
 (`searchRestaurants`, `addToCart`, `previewOrder`, `placeOrder`, …), so guardrails
@@ -123,11 +144,17 @@ in the prompt. This is exactly the boundary the hidden tests probe
 ```mermaid
 sequenceDiagram
     autonumber
-    participant C as Client / Agent
-    participant S as REST or MCP handler
-    participant CM as commerce.ts
-    participant G as guardrails.ts
-    participant DB as SQLite
+    box LightBlue Clients and handlers
+        participant C as Client / Agent
+        participant S as REST or MCP handler
+    end
+    box LightGreen Shared commerce core
+        participant CM as commerce.ts
+        participant G as guardrails.ts
+    end
+    box Wheat Storage
+        participant DB as SQLite
+    end
 
     C->>S: previewOrder(max_total?, address?, diet?, exclude_allergens?)
     S->>CM: previewOrder(user, args)
@@ -212,6 +239,17 @@ stateDiagram-v2
         and via the 1 s ticker in server.ts (unref'd).
         Works identically on serverless where no ticker runs.
     end note
+
+    %% Colour coding by lifecycle phase
+    classDef placed fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#1e3a8a
+    classDef progress fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+    classDef done fill:#f3f4f6,stroke:#6b7280,stroke-width:1.5px,color:#111827
+    classDef cancelled fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#7f1d1d
+
+    class PLACED placed
+    class ACCEPTED,PREPARING,OUT_FOR_DELIVERY progress
+    class DELIVERED done
+    class CANCELLED cancelled
 ```
 
 ## Genie agent: ask vs. act
