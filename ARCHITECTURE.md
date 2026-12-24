@@ -1,22 +1,76 @@
 # Twiggy — Architecture
 
-Three pieces, one codebase (TypeScript, Express 5, SQLite via `node:sqlite`):
+Three surfaces, one codebase (TypeScript, Express 5, SQLite via `node:sqlite`):
 
-```
-                 ┌──────────────────────────────┐
-  MCP client ───►│  /mcp  (Streamable HTTP)     │──┐
-  (Claude/Cursor/│  8 tools, bearer per user    │  │
-   Inspector)    └──────────────────────────────┘  │
-                                                   ▼
-  Browser ─────►│  /genie React UI (SSE)        commerce.ts ──► SQLite
-                │  /api/genie/chat ─► agent.ts ─┘   search/menu/cart
-  REST client ──►│  /api/*          ──────────────►  preview/place/orders
-                 └──────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph clients["Clients"]
+        UI["Genie UI · /genie<br/>React 19 · Vite · Tailwind v4<br/>app/ · components/ · lib/"]
+        RESTC["REST clients / graders<br/>curl · hidden tests"]
+        MCPC["MCP clients<br/>Claude · Cursor · Inspector"]
+        EVAL["scripts/eval.ts<br/>40 intents · deterministic or --llm"]
+    end
+
+    subgraph edge["Edge &amp; transport · src/app.ts + src/mcp.ts"]
+        APP["Express 5 app · createApp()"]
+        RESTR["REST routes /api/*<br/>auth · me · profile · catalog<br/>cart · orders · preferences · eval/token"]
+        GEN["POST /api/genie/chat<br/>SSE: tool · message · cart · done · error"]
+        MCP["/mcp · stateless Streamable HTTP<br/>8 Zod-validated tools"]
+        STATIC["GET /genie · GET /<br/>static dist-web/"]
+        AUTHMW["requireAuth<br/>Bearer token → user"]
+        ERRM["error middleware<br/>AppError → HTTP status + code"]
+        VERCEL["api/index.js + vercel.json<br/>serverless wrapper (Vercel)"]
+    end
+
+    subgraph agents["Agents · ask vs. act"]
+        DISPATCH["processMessage<br/>provider dispatch + fallback"]
+        DET["agent.ts · deterministic<br/>rule cascade · session state"]
+        LLM["llmAgent.ts · OpenAI-compatible SDK<br/>tool-calling loop"]
+        GATE["executeTool gate<br/>pending confirmation + user affirmative<br/>+ high-value consent"]
+    end
+
+    subgraph domain["Shared domain services"]
+        AUTH["auth.ts<br/>users · scrypt · tokens"]
+        COMM["commerce.ts<br/>searchRestaurants · getMenu<br/>addToCart · viewCart · updateCartItem<br/>removeFromCart · clearCart<br/>previewOrder · placeOrder"]
+        ORD["orders.ts<br/>advanceOrder · trackOrder<br/>cancelOrder · listOrders · getPreferences"]
+    end
+
+    subgraph cross["Cross-cutting rules"]
+        GR["guardrails.ts<br/>checkDishForProfile · dietAllowsDish<br/>canonicalizeAllergen · detectInjection<br/>sanitizeRestaurantDescription"]
+        INFRA["config.ts · types.ts · errors.ts · eta.ts<br/>CONFIG/llmConfig · AppError · haversineKm"]
+    end
+
+    DB[("SQLite · node:sqlite<br/>users · auth_tokens · restaurants · dishes<br/>carts · cart_items · confirmations<br/>orders · order_events · agent_sessions")]
+    DS["twiggy_genie_v1/*.json<br/>120 restaurants · 3,000 dishes<br/>40 eval intents"]
+
+    UI --> STATIC & GEN & RESTR
+    RESTC --> RESTR
+    MCPC --> MCP
+    EVAL --> DISPATCH
+    VERCEL -. wraps on Vercel .-> APP
+    APP --> RESTR & GEN & MCP & STATIC & ERRM
+    RESTR & GEN & MCP --> AUTHMW
+    AUTHMW --> AUTH
+    RESTR --> COMM & ORD & AUTH
+    GEN --> DISPATCH
+    MCP --> COMM & ORD
+    DISPATCH --> DET & LLM
+    LLM --> GATE
+    GATE --> COMM & ORD
+    DET --> COMM & ORD
+    AUTH & COMM & ORD --> DB
+    COMM --> GR & INFRA
+    DET & LLM --> GR & INFRA
+    AUTH & ORD --> INFRA
+    ERRM -. formats .-> INFRA
+    DB -. "seedIfEmpty() · one transaction<br/>descriptions sanitised" .-> DS
 ```
 
 The Genie agent and the MCP server call the **same service functions**
 (`searchRestaurants`, `addToCart`, `previewOrder`, `placeOrder`, …), so guardrails
-cannot drift between surfaces.
+cannot drift between surfaces. Full layer-by-layer explanation and request
+lifecycles live in [`docs/pipeline/overview.md`](docs/pipeline/overview.md) and
+[`docs/pipeline/request-lifecycles.md`](docs/pipeline/request-lifecycles.md).
 
 ## Genie UI
 
@@ -66,6 +120,38 @@ snapshot, skip expiry, or talk its way past steps 2–6, because none of that is
 in the prompt. This is exactly the boundary the hidden tests probe
 (place-without-preview, reused id, tampered cart, budget and high-value traps).
 
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client / Agent
+    participant S as REST or MCP handler
+    participant CM as commerce.ts
+    participant G as guardrails.ts
+    participant DB as SQLite
+
+    C->>S: previewOrder(max_total?, address?, diet?, exclude_allergens?)
+    S->>CM: previewOrder(user, args)
+    CM->>DB: load cart, items, dishes, restaurant
+    CM->>G: checkDishForProfile per line (current profile + overrides)
+    alt unsafe item, closed restaurant, or over max_total
+        CM-->>C: AppError → DIET/ALLERGEN/RESTAURANT_CLOSED/BUDGET_EXCEEDED
+    else valid
+        CM->>DB: INSERT confirmation (snapshot, cart_hash, expires_at, used_at=NULL)
+        CM-->>C: confirmation_id cfm_… + preview (total, ETA, guardrails)
+    end
+
+    C->>S: placeOrder(confirmation_id, confirm_above_2000?)
+    S->>CM: placeOrder(user, args)
+    CM->>DB: SELECT confirmation (owner-scoped)
+    Note over CM: 1 exists · owned · unused · unexpired<br/>2 cart hash matches snapshot<br/>3 restaurant still open<br/>4 re-check every line vs current profile<br/>5 total ≤ max_total (if any)<br/>6 > ₹2,000 needs confirm_above_2000=true
+    alt any check fails
+        CM-->>C: AppError → CONFIRMATION_*/CART_CHANGED/HIGH_VALUE_… (no writes)
+    else all pass
+        CM->>DB: BEGIN · INSERT order + event · mark confirmation used<br/>· clear cart_items · COMMIT
+        CM-->>C: SerializedOrder (PLACED, cart now empty)
+    end
+```
+
 ## Guardrails (defence in depth, all in code)
 
 `guardrails.ts` is the single source of truth (`checkDishForProfile`), applied at
@@ -99,6 +185,34 @@ Users without explicit coordinates default to their city centre.
 Statuses advance `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`
 one stage per `ORDER_STAGE_MS` (default 6 s), lazily on read plus a 1 s ticker
 in `server.ts`. Cancelling is allowed only from PLACED/ACCEPTED/PREPARING.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PLACED: placeOrder() commits snapshot → order, clears cart
+    PLACED --> ACCEPTED: elapsed ≥ 1 × ORDER_STAGE_MS (6 s default)
+    ACCEPTED --> PREPARING: elapsed ≥ 2 × stage
+    PREPARING --> OUT_FOR_DELIVERY: elapsed ≥ 3 × stage
+    OUT_FOR_DELIVERY --> DELIVERED: elapsed ≥ 4 × stage
+    DELIVERED --> [*]
+
+    PLACED --> CANCELLED: cancelOrder(reason?)
+    ACCEPTED --> CANCELLED: cancelOrder(reason?)
+    PREPARING --> CANCELLED: cancelOrder(reason?)
+    CANCELLED --> [*]
+
+    note right of OUT_FOR_DELIVERY
+        cancelOrder rejected: CANNOT_CANCEL
+    end note
+    note right of DELIVERED
+        cancelOrder rejected: ORDER_ALREADY_DELIVERED
+    end note
+    note left of PLACED
+        Status is a pure function of time since placement:
+        advanceOrder() runs lazily on every read/track/cancel
+        and via the 1 s ticker in server.ts (unref'd).
+        Works identically on serverless where no ticker runs.
+    end note
+```
 
 ## Genie agent: ask vs. act
 
