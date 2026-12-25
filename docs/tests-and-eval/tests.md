@@ -1,4 +1,4 @@
-# Tests — `tests/commerce.test.ts` (22 tests)
+# Tests — `tests/commerce.test.ts` (24 tests)
 
 Run: `npm test` → `GENIE_PROVIDER=deterministic tsx --test tests/*.test.ts`.
 The suite uses `node:test` + `node:assert/strict` against an **in-memory**
@@ -40,14 +40,16 @@ where noted. Provider is pinned deterministic so a developer's real
 | 17 | allergen agent flow | Shellfish-allergic user: "I want prawn curry" → `refused_request`, no order, and *every* cart item's stored dish is shellfish-free | Refuse-and-offer-alternative; alternative actually safe |
 | 18 | REST + MCP over HTTP | Real server on ephemeral port: `/health` counts; eval-token contract (jain/Delhi echoed); unauthenticated `/mcp` → 401; JSON-RPC `initialize` → server name `twiggy`; `tools/list` = exactly the 8 expected names; raw `get_menu` R001 count 25; jain `add_to_cart` D0002 → `isError`; then the **official MCP SDK client** validates `search_restaurants`/`view_cart`/`get_menu` structuredContent against output schemas | The external contracts graders/clients depend on, incl. the undeclared-field regression class |
 | 19 | LLM agent (stubbed) | Scripted 5-round stub: model tries place_order in turn 1 without user "yes" → blocked `USER_CONFIRMATION_REQUIRED`, `confirm_before_order=true`, usage summed (5×20=100 prompt tokens); turn 2 "yes" + confirmation id read from the system prompt → placed, cart empty | Executor confirmation gate + usage accounting + session threading |
-| 20 | dispatcher fallback | `GENIE_PROVIDER=openai` with key deleted → `processMessage` answers via deterministic (`asks_clarifying_question`, no `llm_usage`) | Provider fallback never dead-ends |
-| 21 | llmConfig custom provider | Base URL trailing slashes normalised; model override; headers JSON keeps strings only (numeric dropped); malformed JSON → `{}` | OpenAI-compatible provider config parsing |
-| 22 | viewCart sanity | After clear, `viewCart(...).empty === true` | The canonical empty-cart projection |
+| 20 | llm rate-limit wait | Stub returns a tool call, then two 429s (`retry-after: 0`), then a text reply → 4 API calls total, tool executed once, final model reply (not the "hit a problem" fallback), tokens accumulated across retries | Rate-limited mid-run turns wait and retry instead of being dismissed |
+| 21 | llm rate-limit budget | Stub always throws 429 with `LLM_RATE_LIMIT_MAX_RETRIES=1` → rejects after exactly 2 calls (initial + one retry) | Wait loop is bounded; can't hang forever |
+| 22 | dispatcher fallback | `GENIE_PROVIDER=openai` with key deleted → `processMessage` answers via deterministic (`asks_clarifying_question`, no `llm_usage`) | Provider fallback never dead-ends |
+| 23 | llmConfig custom provider | Base URL trailing slashes normalised; model override; headers JSON keeps strings only (numeric dropped); malformed JSON → `{}` | OpenAI-compatible provider config parsing |
+| 24 | viewCart sanity | After clear, `viewCart(...).empty === true` | The canonical empty-cart projection |
 
 ## How to run subsets / debug
 
 ```bash
-npm test                                   # all 22, deterministic-pinned
+npm test                                   # all 24, deterministic-pinned
 npx tsx --test --test-name-pattern="injection" tests/commerce.test.ts
 GENIE_PROVIDER=deterministic npx tsx --test tests/commerce.test.ts   # explicit equivalent
 ```

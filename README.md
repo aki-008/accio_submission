@@ -28,7 +28,7 @@ npm start          # http://localhost:3000  (MCP: /mcp, Genie: /genie)
 # or during development:
 npm run dev        # API (tsx watch :3000) + Vite UI (:5173) together
 #   UI: http://localhost:5173/genie/  · component demo: http://localhost:5173/genie/demo.html
-npm test           # 22 tests (node:test via tsx; pinned to deterministic provider)
+npm test           # 24 tests (node:test via tsx; pinned to deterministic provider)
 npm run typecheck  # server + web TypeScript
 npm run eval       # 40 sample intents, deterministic Genie (free, reproducible)
 npm run eval -- --llm   # same intents through the OpenAI Genie (needs a key; reports cost)
@@ -56,7 +56,10 @@ Configuration via env (`.env` supported): `PORT` (3000), `DB_PATH`
 (`./data/twiggy.db`), `DATASET_DIR` (`./twiggy_genie_v1`),
 `CONFIRMATION_TTL_MS` (600000), `ORDER_STAGE_MS` (6000 — simulator stage
 duration), `TOKEN_TTL_DAYS` (30), `OPENAI_API_KEY`, `OPENAI_MODEL`
-(`gpt-4o-mini`), `OPENAI_BASE_URL`, `GENIE_PROVIDER` (`auto|openai|deterministic`).
+(`gpt-4o-mini`), `OPENAI_BASE_URL`, `GENIE_PROVIDER` (`auto|openai|deterministic`),
+`LLM_RATE_LIMIT_MAX_RETRIES` (4), `LLM_RATE_LIMIT_BASE_MS` (1000),
+`LLM_RATE_LIMIT_MAX_WAIT_MS` (15000 per wait). Transient LLM 429s wait
+(`Retry-After` or exponential backoff) and retry so a turn isn't dismissed.
 
 ## Getting a test token (required contract)
 
@@ -274,7 +277,7 @@ src/
   db.ts        SQLite schema + seed from twiggy_genie_v1/
   eta.ts       haversine travel time; config.ts / errors.ts / types.ts
 scripts/eval.ts   40-intent eval runner
-tests/commerce.test.ts  22 tests (guardrails, injection hardening, confirmation flow, lifecycle, HTTP+MCP contract, agent, stubbed-LLM loop)
+tests/commerce.test.ts  24 tests (guardrails, injection hardening, confirmation flow, lifecycle, HTTP+MCP contract, agent, stubbed-LLM loop, rate-limit retry)
 components/ui/         shadcn-style UI components (chat-composer.tsx)
 components/genie/      Genie-specific CartPanel, OrderTracker, ConnectModal
 app/                   React app (genie.tsx, api.ts, globals.css, entries)

@@ -10,7 +10,7 @@ import {
   addToCart, buildCartView, clearCart, getMenu, placeOrder, previewOrder,
   removeFromCart, searchRestaurants, updateCartItem, viewCart,
 } from './commerce.js';
-import { llmConfig } from './config.js';
+import { envNumber, llmConfig } from './config.js';
 import { getDb, nowIso, parseJson, type Row } from './db.js';
 import { errorBody } from './errors.js';
 import { detectInjection, INJECTION_REFUSAL_REPLY, stripControlChars } from './guardrails.js';
@@ -42,7 +42,9 @@ function getClient(): ChatClientLike | null {
     baseURL: baseUrl,
     defaultHeaders: Object.keys(headers).length > 0 ? headers : undefined,
     timeout: 20_000,
-    maxRetries: 1,
+    // Rate-limit waits are owned by createCompletionWithRateLimitWait so they
+    // are bounded, logged and applied consistently (including to injected stubs).
+    maxRetries: 0,
   }) as unknown as ChatClientLike;
   cachedClient = { key: cacheKey, client };
   return client;
@@ -135,6 +137,82 @@ function appendHistory(userId: number, sessionId: string, state: SessionState, u
 
 const AFFIRMATIVE = /^\s*(yes|yeah|yep|confirm|place it|place the order|go ahead|ok\s+place)\b/i;
 const MAX_TOOL_ROUNDS = 8;
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isRateLimitError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const e = err as Record<string, any>;
+  const status = e.status ?? e.statusCode ?? e.response?.status;
+  if (status === 429) return true;
+  const code = String(e.code ?? e.error?.code ?? e.error?.type ?? '');
+  if (/rate.?limit|too.?many.?requests/i.test(code)) return true;
+  if (typeof (err as Error).name === 'string' && /RateLimit/i.test((err as Error).name)) return true;
+  const message = typeof (err as Error).message === 'string' ? (err as Error).message : '';
+  return /\b429\b|rate.?limit|too many requests/i.test(message);
+}
+
+function readHeader(err: unknown, name: string): string | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const e = err as Record<string, any>;
+  for (const headers of [e.headers, e.response?.headers]) {
+    if (!headers) continue;
+    if (typeof headers.get === 'function') {
+      const value = headers.get(name);
+      if (typeof value === 'string') return value;
+    } else if (typeof headers === 'object') {
+      for (const [key, value] of Object.entries(headers)) {
+        if (key.toLowerCase() === name && value !== null && value !== undefined) return String(value);
+      }
+    }
+  }
+  return null;
+}
+
+/** Parse Retry-After (seconds or HTTP date) / retry-after-ms into milliseconds. */
+function retryAfterMs(err: unknown): number | null {
+  const msHeader = readHeader(err, 'retry-after-ms');
+  if (msHeader !== null) {
+    const ms = Number(msHeader);
+    if (Number.isFinite(ms) && ms >= 0) return ms;
+  }
+  const raw = readHeader(err, 'retry-after');
+  if (raw === null) return null;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const dateMs = Date.parse(raw);
+  return Number.isFinite(dateMs) ? Math.max(0, dateMs - Date.now()) : null;
+}
+
+/**
+ * Wait and retry transient 429s so a rate-limited turn keeps running instead
+ * of being dismissed. Honors Retry-After headers when present, otherwise uses
+ * exponential backoff with light jitter. Bounded by env knobs:
+ * LLM_RATE_LIMIT_MAX_RETRIES (default 4), LLM_RATE_LIMIT_BASE_MS (1000),
+ * LLM_RATE_LIMIT_MAX_WAIT_MS (15000 per wait).
+ */
+async function createCompletionWithRateLimitWait(
+  client: ChatClientLike,
+  params: Record<string, unknown>,
+): Promise<any> {
+  const maxRetries = Math.max(0, Math.floor(envNumber('LLM_RATE_LIMIT_MAX_RETRIES', 4)));
+  const baseDelayMs = Math.max(0, envNumber('LLM_RATE_LIMIT_BASE_MS', 1000));
+  const maxDelayMs = Math.max(0, envNumber('LLM_RATE_LIMIT_MAX_WAIT_MS', 15_000));
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await client.chat.completions.create(params);
+    } catch (err) {
+      if (!isRateLimitError(err) || attempt >= maxRetries) throw err;
+      const hinted = retryAfterMs(err);
+      const backoff = baseDelayMs * 2 ** Math.min(attempt, 10);
+      const jitter = hinted === null ? Math.floor(Math.random() * Math.min(250, Math.max(1, backoff * 0.2))) : 0;
+      const waitMs = Math.min(maxDelayMs, Math.max(0, hinted ?? backoff) + jitter);
+      // eslint-disable-next-line no-console
+      console.warn(`[genie] LLM rate limited — waiting ${Math.round(waitMs)}ms then retrying (attempt ${attempt + 1}/${maxRetries}).`);
+      await sleep(waitMs);
+    }
+  }
+}
 
 export async function processMessageLLM(
   user: User,
@@ -353,7 +431,7 @@ export async function processMessageLLM(
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
     let completion;
     try {
-      completion = await client.chat.completions.create({
+      completion = await createCompletionWithRateLimitWait(client, {
         model,
         messages,
         tools: GENIE_TOOLS,

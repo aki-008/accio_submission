@@ -21,7 +21,7 @@ for this documentation set, per the agreed scope).
 | `src/commerce.ts` | 836 | **Core domain service** shared by REST, MCP and both agents: search, menu, cart, preview (confirmation snapshot), place (order transaction) | `searchRestaurants`, `getMenu`, `getRestaurant`, `buildCartView`/`viewCart`, `addToCart`, `updateCartItem`, `removeFromCart`, `clearCart`, `previewOrder`, `placeOrder`, `cartHashFromItems`, `tokenize` | [05](code-explanation/05-commerce-search-and-menu.md), [06](code-explanation/06-commerce-cart-and-checkout.md) |
 | `src/orders.ts` | 297 | Order lifecycle simulator (time-based stage advancement), order serialisation, track/cancel/list, usual-order preferences | `trackOrder`, `cancelOrder`, `listOrders`, `getPreferences`, `advanceOrder`, `advanceAllActiveOrders`, `serializeOrder` | [07](code-explanation/07-orders.md) |
 | `src/agent.ts` | 528 | Genie provider dispatch + deterministic rule-based agent + shared session store + tool-result summariser | `processMessage`, `processDeterministicMessage`, `loadSession`, `saveSession`, `AgentResult`, `ToolCallRecord`, `summarizeToolResult` | [09](code-explanation/09-agent-deterministic.md) |
-| `src/llmAgent.ts` | 413 | OpenAI-compatible Genie agent: tool schemas, client cache, history, confirmation gates in the tool executor, token loop | `processMessageLLM`, `GENIE_TOOLS`, `ChatClientLike` | [10](code-explanation/10-agent-llm.md) |
+| `src/llmAgent.ts` | 491 | OpenAI-compatible Genie agent: tool schemas, client cache, bounded rate-limit wait/retry, history, confirmation gates in the tool executor, token loop | `processMessageLLM`, `GENIE_TOOLS`, `ChatClientLike` | [10](code-explanation/10-agent-llm.md) |
 | `src/mcp.ts` | 260 | MCP server factory: 8 tools with Zod input/output schemas wrapping the same commerce/orders functions | `createMcpServer` | [08](code-explanation/08-http-and-mcp-transports.md), [MCP](contracts/mcp-tools.md) |
 
 Dependency direction (no cycles): `server/app/mcp/agents → commerce/orders/auth
@@ -32,7 +32,7 @@ Dependency direction (no cycles): `server/app/mcp/agents → commerce/orders/aut
 
 | File | Approx. lines | Responsibility | Explained in |
 |---|---:|---|---|
-| `tests/commerce.test.ts` | 476 | The whole automated suite: 22 `node:test` tests (guardrails, injection, commerce traps, confirmation flow, lifecycle, HTTP+MCP contract, both agents, provider config). Run with `npm test` (pins `GENIE_PROVIDER=deterministic`). | [Tests](tests-and-eval/tests.md) |
+| `tests/commerce.test.ts` | 565 | The whole automated suite: 24 `node:test` tests (guardrails, injection, commerce traps, confirmation flow, lifecycle, HTTP+MCP contract, both agents, rate-limit retry, provider config). Run with `npm test` (pins `GENIE_PROVIDER=deterministic`). | [Tests](tests-and-eval/tests.md) |
 | `scripts/eval.ts` | 202 | Offline eval runner over the 40 intents in `twiggy_genie_v1/intents.json`; writes `eval-results.json`. `npm run eval` / `npm run eval -- --llm`. | [Eval harness](tests-and-eval/eval-harness.md) |
 | `eval-results.json` | generated | Last eval report (summary + per-intent rows). Generated output, not source. | [Eval harness](tests-and-eval/eval-harness.md) |
 

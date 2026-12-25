@@ -427,6 +427,95 @@ test('llm agent (stubbed OpenAI): search→add→preview, place blocked without 
   assert.equal(turn2.cart.empty, true, 'agent result cart must be re-read after place_order');
 });
 
+test('llm agent waits and retries rate-limited calls instead of dismissing the run', async () => {
+  const { processMessageLLM } = await import('../src/llmAgent.js');
+  const user = makeUser('llm-ratelimit@test.dev', 'veg', [], 'Bengaluru');
+  const saved = {
+    retries: process.env.LLM_RATE_LIMIT_MAX_RETRIES,
+    base: process.env.LLM_RATE_LIMIT_BASE_MS,
+  };
+  process.env.LLM_RATE_LIMIT_MAX_RETRIES = '3';
+  process.env.LLM_RATE_LIMIT_BASE_MS = '0';
+  let calls = 0;
+  const stub = {
+    chat: {
+      completions: {
+        create: async () => {
+          calls += 1;
+          if (calls === 1) {
+            return {
+              choices: [{
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [{ id: 'r1', type: 'function', function: { name: 'search_restaurants', arguments: '{"query":"dosa","limit":1}' } }],
+                },
+              }],
+              usage: { prompt_tokens: 10, completion_tokens: 5 },
+            };
+          }
+          if (calls <= 3) {
+            throw Object.assign(new Error('429 Too Many Requests'), {
+              status: 429,
+              headers: { 'retry-after': '0' },
+            });
+          }
+          return {
+            choices: [{ message: { role: 'assistant', content: 'How about a dosa?' } }],
+            usage: { prompt_tokens: 12, completion_tokens: 6 },
+          };
+        },
+      },
+    },
+  };
+  try {
+    const res = await processMessageLLM(user, 'suggest something', 'llm-ratelimit-session', undefined, stub as never);
+    assert.equal(calls, 4, 'should wait and retry through two 429s after a tool round');
+    assert.equal(res.tool_calls.length, 1);
+    assert.equal(res.tool_calls[0].ok, true);
+    assert.equal(res.reply, 'How about a dosa?');
+    assert.doesNotMatch(res.reply, /hit a problem/i);
+    assert.equal(res.llm_usage?.prompt_tokens, 22);
+  } finally {
+    for (const [key, value] of [['LLM_RATE_LIMIT_MAX_RETRIES', saved.retries], ['LLM_RATE_LIMIT_BASE_MS', saved.base]] as const) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
+test('llm agent stops waiting after the configured rate-limit retry budget', async () => {
+  const { processMessageLLM } = await import('../src/llmAgent.js');
+  const user = makeUser('llm-ratelimit-exhaust@test.dev', 'veg', [], 'Bengaluru');
+  const saved = {
+    retries: process.env.LLM_RATE_LIMIT_MAX_RETRIES,
+    base: process.env.LLM_RATE_LIMIT_BASE_MS,
+  };
+  process.env.LLM_RATE_LIMIT_MAX_RETRIES = '1';
+  process.env.LLM_RATE_LIMIT_BASE_MS = '0';
+  let calls = 0;
+  const stub = {
+    chat: {
+      completions: {
+        create: async () => {
+          calls += 1;
+          throw Object.assign(new Error('rate limit exceeded'), { status: 429 });
+        },
+      },
+    },
+  };
+  try {
+    await assert.rejects(
+      () => processMessageLLM(user, 'suggest something', 'llm-ratelimit-exhaust', undefined, stub as never),
+      /rate limit/i,
+    );
+    assert.equal(calls, 2, 'initial attempt + one retry');
+  } finally {
+    for (const [key, value] of [['LLM_RATE_LIMIT_MAX_RETRIES', saved.retries], ['LLM_RATE_LIMIT_BASE_MS', saved.base]] as const) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
 test('dispatcher falls back to deterministic when OPENAI_API_KEY is missing', async () => {
   const prevProvider = process.env.GENIE_PROVIDER;
   const prevKey = process.env.OPENAI_API_KEY;

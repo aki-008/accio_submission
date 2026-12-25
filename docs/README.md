@@ -55,7 +55,7 @@ that way**. Line numbers (`src/commerce.ts:476`) point at the current source.
 ### Data, tests, traces
 
 - [Dataset & seeding](dataset-and-seeding.md) — `twiggy_genie_v1/` files, SQLite schema mapping, seed transaction, intents file.
-- [Tests](tests-and-eval/tests.md) — all 22 tests: what each asserts and what regression it guards.
+- [Tests](tests-and-eval/tests.md) — all 24 tests: what each asserts and what regression it guards.
 - [Eval harness](tests-and-eval/eval-harness.md) — `scripts/eval.ts`, the 8 expectation kinds, summary metrics.
 - [End-to-end traces](end-to-end-traces.md) — six worked scenarios from user input to DB/event/response.
 - [Review guide](review-guide.md) — design decisions, trade-offs, known limitations, and likely reviewer questions with pointers to the defending code/tests.

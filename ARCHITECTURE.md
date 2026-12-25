@@ -266,8 +266,11 @@ path the confirmation/high-value gates live in the *tool executor*: a
 `place_order` call is refused unless the session holds a pending preview
 confirmation and the user's current message is an affirmative — the model
 cannot talk or prompt its way past them. Result flags are derived from the
-actual tool trace, not the model's claims. OpenAI failures before any tool
-executes fall back to the deterministic agent.
+actual tool trace, not the model's claims. Transient LLM rate limits (HTTP 429)
+are waited out in-place — honoring `Retry-After` or exponential backoff for a
+bounded number of retries (env-tunable) — so an in-flight turn isn't dismissed.
+Other OpenAI failures before any tool executes fall back to the deterministic
+agent.
 
 Deterministic rules:
 
